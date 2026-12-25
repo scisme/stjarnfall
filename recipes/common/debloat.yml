@@ -1,0 +1,12 @@
+modules:
+  - type: dnf
+    remove:
+      auto-remove: false # keep shared dependencies, above all uupd (automatic updates)
+      packages:
+        - bazzite-portal
+        - bazzite-updater # only the app; uupd still updates the system in the background
+        - krunner-yafti # Portal results in the KDE search
+
+  - type: script
+    scripts:
+      - remove-portal-leftovers.sh
