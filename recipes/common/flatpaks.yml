@@ -8,4 +8,5 @@ modules:
           - org.mozilla.firefox
           - com.bitwarden.desktop
           - com.discordapp.Discord
+          - md.obsidian.Obsidian
       - scope: user # Also add Flathub user repo, but no user packages
