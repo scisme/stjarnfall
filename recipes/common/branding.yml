@@ -1,0 +1,8 @@
+modules:
+  - type: script
+    scripts:
+      - set-launcher-icon.sh
+
+  # The boot logo is loaded from the initramfs, so rebuild it to include ours.
+  # Keep this after everything else that changes the boot process.
+  - type: initramfs
