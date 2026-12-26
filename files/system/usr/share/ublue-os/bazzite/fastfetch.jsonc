@@ -1,0 +1,120 @@
+// Stjärnfall's fastfetch. It replaces Bazzite's file, which the fastfetch command in the terminal points to.
+{
+    "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+    "logo": {
+        "type": "file",
+        "source": "/usr/share/ublue-os/bazzite/logo.txt",
+        "color": {
+            "1": "39",
+            "2": "90"
+        },
+        "padding": {
+            "top": 1,
+            "left": 2,
+            "right": 4
+        }
+    },
+    "display": {
+        "separator": "  ",
+        "key": {
+            "width": 12
+        }
+    },
+    "modules": [
+        "break",
+        {
+            "type": "title",
+            "format": "{user-name}@{host-name}"
+        },
+        {
+            "type": "separator",
+            "string": "─"
+        },
+        {
+            "type": "os",
+            "key": "System",
+            "format": "{pretty-name}, based on Bazzite {version-id}",
+            "keyColor": "94"
+        },
+        {
+            "type": "command",
+            "key": "Image",
+            "text": "/usr/libexec/stjarnfall-fetch-image",
+            "keyColor": "94"
+        },
+        {
+            "type": "kernel",
+            "key": "Kernel",
+            "format": "{release}",
+            "keyColor": "94"
+        },
+        {
+            "type": "uptime",
+            "key": "Uptime",
+            "keyColor": "94"
+        },
+        "break",
+        {
+            "type": "host",
+            "key": "Computer",
+            "keyColor": "94"
+        },
+        {
+            "type": "cpu",
+            "key": "CPU",
+            "keyColor": "94"
+        },
+        {
+            "type": "gpu",
+            "key": "GPU",
+            "keyColor": "94"
+        },
+        {
+            "type": "memory",
+            "key": "Memory",
+            "keyColor": "94"
+        },
+        {
+            "type": "disk",
+            "key": "Disk",
+            "hideFS": "overlay",
+            "keyColor": "94"
+        },
+        {
+            "type": "display",
+            "key": "Display",
+            "keyColor": "94"
+        },
+        {
+            "type": "battery",
+            "key": "Battery",
+            "keyColor": "94"
+        },
+        "break",
+        {
+            "type": "de",
+            "key": "Desktop",
+            "keyColor": "94"
+        },
+        {
+            "type": "shell",
+            "key": "Shell",
+            "keyColor": "94"
+        },
+        {
+            "type": "terminal",
+            "key": "Terminal",
+            "keyColor": "94"
+        },
+        {
+            "type": "packages",
+            "key": "Packages",
+            "keyColor": "94"
+        },
+        "break",
+        {
+            "type": "colors",
+            "symbol": "circle"
+        }
+    ]
+}

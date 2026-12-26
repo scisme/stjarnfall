@@ -1,0 +1,4 @@
+#!/usr/bin/bash
+# The image this computer is running, for example "stjarnfall:latest"
+image="$(rpm-ostree status --json --booted 2>/dev/null | jq -r '.deployments[0]["container-image-reference"] // empty')"
+echo "${image:-stjarnfall}" | sed 's|.*/||'
