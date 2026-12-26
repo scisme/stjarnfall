@@ -1,8 +1,18 @@
 modules:
+  - type: dnf
+    install:
+      packages:
+        - plymouth-plugin-script # runs the Stjärnfall boot theme
+
   - type: script
     scripts:
       - set-launcher-icon.sh
+      - set-boot-theme.sh
 
-  # The boot logo is loaded from the initramfs, so rebuild it to include ours.
+  # The boot screen is loaded from the initramfs, so rebuild it to include ours.
   # Keep this after everything else that changes the boot process.
   - type: initramfs
+
+  - type: script
+    scripts:
+      - check-boot-theme.sh

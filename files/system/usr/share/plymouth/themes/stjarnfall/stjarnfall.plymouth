@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Stjärnfall
+Description=Stjärnfall logo and spinner, with the units that are starting listed below it
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/stjarnfall
+ScriptFile=/usr/share/plymouth/themes/stjarnfall/stjarnfall.script
