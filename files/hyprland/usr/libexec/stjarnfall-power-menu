@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Power menu, opened from the bar or with Super+Shift+E
+# Power menu, opened with Super+Shift+E
 choice=$(printf '%s\n' "Lock" "Log out" "Sleep" "Restart" "Shut down" | rofi -dmenu -i -p "Power")
 case "$choice" in
     "Lock") loginctl lock-session ;;

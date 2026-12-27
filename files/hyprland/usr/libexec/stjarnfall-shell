@@ -1,0 +1,8 @@
+#!/bin/sh
+# The bar, dock, start menu and workspace overview. Without arguments it starts them; with arguments
+# it talks to the running ones, for example: stjarnfall-shell toggle, stjarnfall-shell start toggle
+shell=/usr/share/stjarnfall/shell
+if [ $# -eq 0 ]; then exec quickshell -p "$shell"; fi
+target=overview
+case "$1" in bar|dock|start) target=$1; shift ;; esac
+exec quickshell ipc -p "$shell" call "$target" "$@"

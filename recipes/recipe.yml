@@ -9,6 +9,15 @@ description: This is my personal OS image.
 base-image: ghcr.io/ublue-os/bazzite
 image-version: stable
 
+# built separately, so the build tools don't end up in the image
+stages:
+  - name: title-bars
+    from: registry.fedoraproject.org/fedora:45 # the Fedora version Bazzite uses
+    modules:
+      - type: script
+        scripts:
+          - build-title-bars.sh
+
 # module configuration, executed in order
 # you can include multiple instances of the same module
 modules:

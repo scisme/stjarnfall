@@ -1,0 +1,12 @@
+[Unit]
+Description=Stjärnfall bar, dock, start menu and workspace overview
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/stjarnfall-shell
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

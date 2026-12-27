@@ -14,11 +14,25 @@ for file in passwd group; do
 done
 sed -i '/^greetd:/d' /etc/shadow /etc/gshadow
 
-chmod 755 /usr/libexec/stjarnfall-power-menu
+chmod 755 /usr/libexec/stjarnfall-power-menu /usr/libexec/stjarnfall-shell \
+    /usr/share/stjarnfall/shell/wifi-helper
+
+# Notifications: our look on top of the default one, and some space around the panel
+cat /usr/share/stjarnfall/notifications.css >> /etc/xdg/swaync/style.css
+sed -i -E 's/("control-center-margin-(top|bottom)": )0/\18/; s/("control-center-margin-right": )0/\110/' \
+    /etc/xdg/swaync/config.json
+python3 -m json.tool /etc/xdg/swaync/config.json > /dev/null
+
+# The title bars only work with the exact Hyprland they were built for
+plugins=/usr/lib64/hyprland/plugins
+if [ "$(cat "$plugins/hyprbars.built-for" 2>/dev/null)" != "$(rpm -q --qf '%{VERSION}-%{RELEASE}' hyprland)" ]; then
+    echo "::warning::The title bars (hyprbars) don't fit this Hyprland, so this image has none"
+    rm -f "$plugins/hyprbars.so"
+fi
 
 systemctl enable --force greetd.service # --force replaces the link to KDE's login screen
 systemctl set-default graphical.target
-systemctl --global enable waybar.service hyprpaper.service hypridle.service \
+systemctl --global enable stjarnfall-shell.service hyprpaper.service hypridle.service \
     hyprpolkitagent.service swaync.service
 
 # Steam's first-start message uses a KDE tool on this base image
@@ -28,7 +42,7 @@ sed -i 's/kdialog --title=Steam --icon=steam --msgbox=/zenity --info --icon=stea
 # Fail the build instead of shipping an image without a working login or desktop
 [ "$(basename "$(readlink /etc/systemd/system/display-manager.service)")" = greetd.service ]
 test -e /usr/share/backgrounds/default.jxl
-rpm -q hyprland xorg-x11-server-Xwayland terra-gamescope
+rpm -q hyprland quickshell xorg-x11-server-Xwayland terra-gamescope
 # Hyprland refuses to run as root, so check the settings as "nobody" (65534). runuser
 # doesn't work here, because it needs a login session and a build can't open one.
 setpriv --reuid=65534 --regid=65534 --clear-groups env HOME=/tmp/hyprcheck XDG_RUNTIME_DIR=/tmp Hyprland --verify-config \

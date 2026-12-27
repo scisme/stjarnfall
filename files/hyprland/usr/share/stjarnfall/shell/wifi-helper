@@ -1,0 +1,187 @@
+#!/usr/bin/python3
+"""Reports nearby Wi-Fi networks as lines of JSON, and joins the one asked for.
+
+Commands are read as lines of JSON too, so a password never shows up in the list of running programs.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("NM", "1.0")
+from gi.repository import GLib, NM  # noqa: E402
+
+WORK_NETWORK = 0x200  # needs a user name or certificate, not only a password
+
+
+def name_of(ssid):
+    return NM.utils_ssid_to_utf8(ssid)
+
+
+class Helper:
+    def __init__(self):
+        self.client = NM.Client.new(None)
+        self.device = next((d for d in self.client.get_devices() if d.get_device_type() == NM.DeviceType.WIFI), None)
+        self.message, self.error = "", False
+        self.busy = False
+        self.pending = None  # (connection, network, whether we created it)
+        self.sent = None
+        self.quitting = False
+        self.scan()
+        self.report()
+        GLib.timeout_add(500, self.report)
+        GLib.timeout_add_seconds(15, self.scan)
+        GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self.read)
+        self.buffer = b""
+
+    def tell(self, **message):
+        print(json.dumps(message), flush=True)
+
+    def say(self, text, error=False):
+        self.message, self.error = text, error
+
+    def read(self, fd, _condition):
+        data = os.read(fd, 65536)
+        if not data:  # the bar is gone
+            self.quitting = True
+            return False
+        self.buffer += data
+        *lines, self.buffer = self.buffer.split(b"\n")
+        for line in lines:
+            try:
+                self.command(json.loads(line))
+            except (ValueError, KeyError):
+                pass
+        self.report()
+        return True
+
+    def command(self, order):
+        action = order["do"]
+        if action in ("quit", "stay"):
+            self.quitting = action == "quit"
+        elif action == "power":
+            self.say("")
+            self.client.wireless_set_enabled(bool(order["on"]))
+        elif action in ("pick", "join") and not self.busy:
+            ssid = bytes.fromhex(order["id"])
+            found = next(((p, here) for s, p, here in self.networks() if s == ssid), None)
+            if not found:
+                self.say("That network is no longer in range", error=True)
+            elif action == "join":
+                self.connect_new(ssid, found[0], order["password"])
+            elif not found[1]:
+                self.pick(ssid, found[0])
+
+    def scan(self):
+        def done(device, result):
+            try:
+                device.request_scan_finish(result)
+            except GLib.Error:
+                pass  # scanned a moment ago; the current list is fine
+        if self.device and not self.busy:
+            self.device.request_scan_async(None, done)
+        return True
+
+    def networks(self):
+        """The strongest access point for each network name, the current one first."""
+        if not self.device or not self.client.wireless_get_enabled():
+            return []
+        current = self.device.get_active_access_point()
+        current = current.get_ssid().get_data() if current and current.get_ssid() else None
+        best = {}
+        for point in self.device.get_access_points():
+            ssid = point.get_ssid()
+            if ssid and ssid.get_data().strip(b"\0"):
+                old = best.get(ssid.get_data())
+                if not old or point.get_strength() > old.get_strength():
+                    best[ssid.get_data()] = point
+        order = sorted(best, key=lambda s: (s != current, -(best[s].get_strength() // 25), s.lower()))
+        return [(s, best[s], s == current) for s in order]
+
+    def report(self):
+        self.check_pending()
+        if self.quitting and not self.busy:
+            sys.stdout.flush()
+            os._exit(0)  # the NetworkManager library can crash on a normal exit
+        state = {
+            "adapter": self.device is not None,
+            "on": self.client.wireless_get_enabled(),
+            "busy": self.busy,
+            "message": self.message,
+            "error": self.error,
+            "networks": [{"id": s.hex(), "name": name_of(s), "bars": min(p.get_strength() // 25, 3),
+                          "secured": self.secured(p), "here": here} for s, p, here in self.networks()],
+        }
+        if state != self.sent:
+            self.sent = state
+            self.tell(**state)
+        return True
+
+    def secured(self, point):
+        return bool(point.get_flags() & getattr(NM, "80211ApFlags").PRIVACY) or bool(point.get_wpa_flags()) or bool(point.get_rsn_flags())
+
+    def pick(self, ssid, point):
+        self.say("")
+        saved = point.filter_connections(self.client.get_connections())
+        if saved:
+            self.connect_saved(max(saved, key=lambda c: c.get_setting_connection().get_timestamp()), ssid, point)
+        elif (int(point.get_rsn_flags()) | int(point.get_wpa_flags())) & WORK_NETWORK:
+            subprocess.Popen(["nm-connection-editor"], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            self.tell(close=True)
+        elif self.secured(point):
+            self.tell(ask={"id": ssid.hex(), "name": name_of(ssid)})
+        else:
+            self.connect_new(ssid, point, None)
+
+    def started(self, finish, ssid, created):
+        def done(_client, result):
+            try:
+                self.pending = (finish(result), ssid, created)
+            except GLib.Error as error:
+                self.busy = False
+                self.say(f"Couldn't connect: {error.message}", error=True)
+        self.busy = True
+        self.say(f"Connecting to {name_of(ssid)}…")
+        return done
+
+    def connect_saved(self, connection, ssid, point):
+        done = self.started(self.client.activate_connection_finish, ssid, False)
+        self.client.activate_connection_async(connection, self.device, point.get_path(), None, done)
+
+    def connect_new(self, ssid, point, password):
+        connection = NM.SimpleConnection.new()
+        if password:  # NetworkManager fills in the rest from the access point
+            security = NM.SettingWirelessSecurity.new()
+            security.set_property("psk", password)
+            connection.add_setting(security)
+        done = self.started(self.client.add_and_activate_connection_finish, ssid, True)
+        self.client.add_and_activate_connection_async(connection, self.device, point.get_path(), None, done)
+
+    def check_pending(self):
+        if not self.pending:
+            return
+        active, ssid, created = self.pending
+        state = active.get_state()
+        if state == NM.ActiveConnectionState.ACTIVATED:
+            self.pending, self.busy = None, False
+            self.say(f"Connected to {name_of(ssid)}")
+        elif state in (NM.ActiveConnectionState.DEACTIVATED, NM.ActiveConnectionState.UNKNOWN):
+            self.pending = None
+            self.say(f"Couldn't connect to {name_of(ssid)}." + (" Check the password." if created else ""), error=True)
+            if created and active.get_connection():  # forget the attempt, so the password is asked for again
+                active.get_connection().delete_async(None, self.forgotten)
+            else:
+                self.busy = False
+
+    def forgotten(self, connection, result):
+        try:
+            connection.delete_finish(result)
+        except GLib.Error:
+            pass
+        self.busy = False
+
+
+Helper()
+GLib.MainLoop().run()

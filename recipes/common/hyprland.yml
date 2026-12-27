@@ -27,8 +27,8 @@ modules:
         - greetd
         - greetd-selinux
         - tuigreet
-        # Bar, app launcher, notifications and clipboard history
-        - waybar
+        # Bar, dock and menus (quickshell), app launcher, notifications and clipboard history
+        - quickshell
         - rofi
         - SwayNotificationCenter
         - cliphist
@@ -63,6 +63,12 @@ modules:
     files:
       - source: hyprland
         destination: /
+
+  # Title bars, built in the stage in recipe.yml
+  - type: copy
+    from: title-bars
+    src: /out/
+    dest: /
 
   - type: script
     scripts:
