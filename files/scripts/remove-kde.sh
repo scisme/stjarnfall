@@ -4,6 +4,7 @@ set -euo pipefail
 
 # kde-filesystem and kf5-filesystem only hold empty folders, but virt-manager needs
 # them (through xorriso), so they stay.
+# (virt-manager itself is installed later, by virtualization.yml.)
 pattern='^(plasma-.*|libplasma|kde-.*|kdeconnectd|kdeplasma-.*|kdegraphics-.*|kdenetwork-.*|kdebugsettings'
 pattern+='|kdecoration|kdesu|kdialog|kdnssd|kf6-.*|kwin.*|kwayland|kscreen|kscreenlocker|ksystemstats|kglobalacceld'
 pattern+='|kactivitymanagerd|kpipewire|kmenuedit|kinfocenter|khelpcenter|knighttime|kunifiedpush|layer-shell-qt'
@@ -31,4 +32,4 @@ rm -rf /usr/lib/plasmalogin /etc/skel/.config/gtk-4.0 /usr/share/xdg-terminal-ex
 for package in plasma-workspace kwin plasma-login-manager; do
     ! rpm -q "$package" || { echo "$package is still installed" >&2; exit 1; }
 done
-rpm -q kernel steam lutris terra-gamescope uupd bazaar NetworkManager-wifi virt-manager
+rpm -q kernel steam lutris terra-gamescope uupd bazaar NetworkManager-wifi
