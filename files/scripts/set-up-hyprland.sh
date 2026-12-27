@@ -29,6 +29,7 @@ sed -i 's/kdialog --title=Steam --icon=steam --msgbox=/zenity --info --icon=stea
 [ "$(basename "$(readlink /etc/systemd/system/display-manager.service)")" = greetd.service ]
 test -e /usr/share/backgrounds/default.jxl
 rpm -q hyprland xorg-x11-server-Xwayland terra-gamescope
-# Hyprland refuses to run as root, so check the settings as another user
-runuser -u nobody -- env HOME=/tmp/hyprcheck XDG_RUNTIME_DIR=/tmp Hyprland --verify-config \
+# Hyprland refuses to run as root, so check the settings as "nobody" (65534). runuser
+# doesn't work here, because it needs a login session and a build can't open one.
+setpriv --reuid=65534 --regid=65534 --clear-groups env HOME=/tmp/hyprcheck XDG_RUNTIME_DIR=/tmp Hyprland --verify-config \
     --config /etc/xdg/hypr/hyprland.lua
