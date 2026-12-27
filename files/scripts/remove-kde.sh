@@ -12,6 +12,14 @@ pattern+='|krdc.*|krdp.*|krfb.*|krunner-.*|kamera|kjournald.*|keditbookmarks.*|k
 pattern+='|kaccounts-.*|kio-.*|flatpak-kcm|polkit-kde|polkit-qt6-1|signon-kwallet-extension|steamdeck-kde-.*'
 pattern+='|rom-properties-kf6|xdg-desktop-portal-kde)$'
 
+# Akonadi's uninstall scripts fail here because the image has no /var/lib/alternatives
+# records, and that fails the whole removal. Remove it first without its scripts.
+mapfile -t akonadi < <(rpm -qa --qf '%{NAME}\n' 'akonadi-server*')
+if [ "${#akonadi[@]}" -gt 0 ]; then
+    rpm -e --nodeps --noscripts "${akonadi[@]}"
+    rm -rf /etc/alternatives/akonadiserverrc /etc/xdg/akonadi
+fi
+
 mapfile -t packages < <(rpm -qa --qf '%{NAME}\n' | grep -E "$pattern" | grep -vxE 'kde-filesystem|kf5-filesystem' | sort -u)
 [ "${#packages[@]}" -gt 0 ] || { echo "Found no KDE packages to remove" >&2; exit 1; }
 dnf5 -y remove --no-autoremove "${packages[@]}"
