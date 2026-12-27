@@ -1,7 +1,6 @@
 modules:
   - type: script
     scripts:
-      - set-launcher-icon.sh
       - rename-to-stjarnfall.sh
 
   # The boot logo is loaded from the initramfs, so rebuild it to include ours.

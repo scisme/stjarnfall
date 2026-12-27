@@ -1,0 +1,69 @@
+# Swap KDE Plasma for Hyprland. Everything else from Bazzite stays: kernel, drivers,
+# Steam, Lutris, gamescope and the automatic updates.
+modules:
+  - type: script
+    scripts:
+      - remove-kde.sh
+
+  - type: dnf
+    repos:
+      cleanup: true # don't leave the extra package source enabled on the computer
+      copr:
+        # Fedora doesn't package Hyprland, so it comes from this community source
+        - lionheartp/Hyprland
+    install:
+      install-weak-deps: false
+      allow-erasing: true # swaps Bazzite's Xwayland for Fedora's, which Hyprland requires
+      packages:
+        # Hyprland and its own tools
+        - hyprland
+        - hyprland-guiutils
+        - xdg-desktop-portal-hyprland # screen sharing
+        - hyprlock # lock screen
+        - hypridle # locks and turns the screen off when idle
+        - hyprpaper # wallpaper
+        - hyprpolkitagent # admin password prompts
+        # Login screen
+        - greetd
+        - greetd-selinux
+        - tuigreet
+        # Bar, app launcher, notifications and clipboard history
+        - waybar
+        - rofi
+        - SwayNotificationCenter
+        - cliphist
+        # Apps that replace the KDE ones
+        - kitty # terminal
+        - Thunar # files
+        - thunar-archive-plugin
+        - thunar-volman
+        - tumbler
+        - gvfs-smb
+        - file-roller # zip files
+        - mousepad # text editor
+        - loupe # images
+        # Settings, screenshots and media keys
+        - pavucontrol
+        - network-manager-applet
+        - blueman
+        - grim
+        - slurp
+        - hyprshot
+        - brightnessctl
+        - playerctl
+        # Saved passwords, instead of KWallet
+        - gnome-keyring
+        - gnome-keyring-pam
+        - seahorse
+        - pinentry-gnome3
+        - adw-gtk3-theme
+
+  # Copied after the packages, so these replace the packages' default settings
+  - type: files
+    files:
+      - source: hyprland
+        destination: /
+
+  - type: script
+    scripts:
+      - set-up-hyprland.sh
