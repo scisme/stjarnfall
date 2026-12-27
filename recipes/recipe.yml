@@ -19,7 +19,7 @@ modules:
 
   - from-file: common/debloat.yml
   - from-file: common/hyprland.yml
-  - from-file: common/virtualization.yml
+  - from-file: common/containers.yml
   - from-file: common/flatpaks.yml
   - from-file: common/branding.yml
 

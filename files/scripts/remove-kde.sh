@@ -2,9 +2,6 @@
 # Remove KDE Plasma, its apps and its login screen from the Bazzite base image.
 set -euo pipefail
 
-# kde-filesystem and kf5-filesystem only hold empty folders, but virt-manager needs
-# them (through xorriso), so they stay.
-# (virt-manager itself is installed later, by virtualization.yml.)
 pattern='^(plasma-.*|libplasma|kde-.*|kdeconnectd|kdeplasma-.*|kdegraphics-.*|kdenetwork-.*|kdebugsettings'
 pattern+='|kdecoration|kdesu|kdialog|kdnssd|kf6-.*|kwin.*|kwayland|kscreen|kscreenlocker|ksystemstats|kglobalacceld'
 pattern+='|kactivitymanagerd|kpipewire|kmenuedit|kinfocenter|khelpcenter|knighttime|kunifiedpush|layer-shell-qt'
@@ -21,7 +18,7 @@ if [ "${#akonadi[@]}" -gt 0 ]; then
     rm -rf /etc/alternatives/akonadiserverrc /etc/xdg/akonadi
 fi
 
-mapfile -t packages < <(rpm -qa --qf '%{NAME}\n' | grep -E "$pattern" | grep -vxE 'kde-filesystem|kf5-filesystem' | sort -u)
+mapfile -t packages < <(rpm -qa --qf '%{NAME}\n' | grep -E "$pattern" | sort -u)
 [ "${#packages[@]}" -gt 0 ] || { echo "Found no KDE packages to remove" >&2; exit 1; }
 dnf5 -y remove --no-autoremove "${packages[@]}"
 

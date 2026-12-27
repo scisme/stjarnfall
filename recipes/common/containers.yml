@@ -1,0 +1,12 @@
+modules:
+  - type: dnf
+    install:
+      packages:
+        - podman-docker
+        - podman-compose
+        - podman-remote
+
+  - type: systemd
+    user:
+      enabled:
+        - podman.socket
