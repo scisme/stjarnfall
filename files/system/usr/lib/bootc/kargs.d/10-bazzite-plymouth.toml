@@ -1,4 +1,0 @@
-# Show the full text output while booting, with OK or FAILED for every step.
-# This replaces Bazzite's file of the same name, which sets "quiet rhgb" to hide it.
-# To get the logo and spinner back, delete this file.
-kargs = ["plymouth.enable=0", "systemd.show_status=true"]
