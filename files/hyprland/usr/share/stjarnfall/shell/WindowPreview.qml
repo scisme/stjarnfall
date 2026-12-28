@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 
 Rectangle {
+    required property var apps
     property string address
     property string appId
     property bool capture: true
@@ -27,6 +28,6 @@ Rectangle {
         width: Math.min(28, parent.width * 0.5, parent.height * 0.5)
         height: width
         sourceSize: Qt.size(56, 56)
-        source: Quickshell.iconPath(DesktopEntries.heuristicLookup(parent.appId)?.icon ?? parent.appId, true)
+        source: parent.appId ? parent.apps.icon(parent.apps.idOf(parent.appId)) : ""
     }
 }

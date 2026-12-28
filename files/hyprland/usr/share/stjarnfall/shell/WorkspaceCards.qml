@@ -5,6 +5,7 @@ import Quickshell
 
 Item {
     id: root
+    required property var apps
     required property var workspaces
     required property var monitor
     property bool showing: false
@@ -73,6 +74,7 @@ Item {
                             id: preview
                             required property var modelData
                             readonly property real ratio: parent.width / card.areaWidth
+                            apps: root.apps
                             address: modelData.address
                             appId: modelData.appId
                             capture: root.showing
@@ -159,6 +161,7 @@ Item {
         id: ghost
         parent: root.over
         visible: shell.dragged !== null && root.showing
+        apps: root.apps
         address: shell.dragged?.address ?? ""
         appId: shell.dragged?.appId ?? ""
         capture: visible

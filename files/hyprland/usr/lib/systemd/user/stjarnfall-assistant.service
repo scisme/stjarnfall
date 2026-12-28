@@ -7,6 +7,7 @@ Description=Stjärnfall assistant's language model
 EnvironmentFile=%h/.local/share/stjarnfall-assistant/chosen.env
 RuntimeDirectory=stjarnfall-assistant
 RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 # No network: the panel reaches it through a socket file that only this user can open.
 # After two minutes without questions it frees the graphics memory
 ExecStart=/usr/bin/podman run --rm --replace --name stjarnfall-assistant --pull=never --network=none \

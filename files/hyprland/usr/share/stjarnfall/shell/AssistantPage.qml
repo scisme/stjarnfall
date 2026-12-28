@@ -1,4 +1,4 @@
-// The assistant's page in the open notch
+// The assistant's page in the open corner
 import QtQuick
 
 NotchPage {
@@ -45,6 +45,7 @@ NotchPage {
 
     Rectangle {
         id: field
+        anchors.bottom: parent.bottom // stays in place while the answer grows above it
         width: parent.width
         height: 42
         radius: 14
@@ -84,10 +85,13 @@ NotchPage {
                 if (event.key === Qt.Key_Escape) {
                     page.assistant.closed();
                 } else if (page.assistant.asking) {
-                    if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key))
-                        page.assistant.yes = !page.assistant.yes;
+                    const buttons = page.assistant.asking.all ? 3 : 2;
+                    if ([Qt.Key_Right, Qt.Key_Tab].includes(event.key))
+                        page.assistant.picked = (page.assistant.picked + 1) % buttons;
+                    else if ([Qt.Key_Left, Qt.Key_Backtab].includes(event.key))
+                        page.assistant.picked = (page.assistant.picked + buttons - 1) % buttons;
                     else if (enter && !event.isAutoRepeat)
-                        page.assistant.reply(page.assistant.yes);
+                        page.assistant.reply(page.assistant.picked > 0, page.assistant.picked === 2);
                 } else if (enter) {
                     page.assistant.ask(text);
                     text = "";
@@ -121,9 +125,9 @@ NotchPage {
 
     Flickable {
         id: scroll
-        anchors.top: field.bottom
-        anchors.topMargin: 14
-        anchors.bottom: parent.bottom
+        anchors.top: parent.top
+        anchors.bottom: field.top
+        anchors.bottomMargin: 14
         x: 4
         width: parent.width - 8
         contentHeight: body.height
@@ -141,7 +145,7 @@ NotchPage {
                 width: parent.width
                 wrapMode: Text.Wrap
                 lineHeight: 1.15
-                text: "The assistant uses an AI model that runs entirely on this computer" + (page.assistant.need ? `. It's ${page.assistant.need} and installs by itself in the background.` : ".") + "\n\nIt looks at your screen only when you ask about it, and asks before it installs or removes anything."
+                text: "The assistant uses an AI model that runs entirely on this computer" + (page.assistant.need ? `. It's ${page.assistant.need} and installs by itself in the background.` : ".") + "\n\nIt looks at your screen only when you ask about it, and asks before it clicks, types, installs or removes anything."
             }
             Label {
                 visible: page.assistant.stage === "setup" && text !== ""
@@ -312,19 +316,33 @@ NotchPage {
                     wrapMode: Text.Wrap
                     lineHeight: 1.15
                     text: page.assistant.asking?.text ?? ""
+                    maximumLineCount: 12
+                    elide: Text.ElideRight
+                }
+                Image { // where it's going to click
+                    visible: status === Image.Ready
+                    source: page.assistant.asking?.picture ?? ""
+                    width: 440
+                    height: 140
                 }
                 Row {
                     spacing: 8
                     Button {
                         text: "Cancel"
-                        picked: !page.assistant.yes
+                        picked: page.assistant.picked === 0
                         onClicked: page.assistant.reply(false)
                     }
                     Button {
                         text: page.assistant.asking?.button ?? ""
                         strong: true
-                        picked: page.assistant.yes
+                        picked: page.assistant.picked === 1
                         onClicked: page.assistant.reply(true)
+                    }
+                    Button {
+                        visible: page.assistant.asking?.all ?? false
+                        text: "Allow all for this request"
+                        picked: page.assistant.picked === 2
+                        onClicked: page.assistant.reply(true, true)
                     }
                 }
             }

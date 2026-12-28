@@ -107,6 +107,7 @@ Scope {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 16
                     workspaces: root.workspaces
+                    apps: root.apps
                     monitor: window.monitor
                     over: dragging
                     showing: opacity > 0

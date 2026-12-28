@@ -3,7 +3,7 @@
 
 Picks the biggest model in models.json that fits the graphics card, downloads it, checks it and removes the one it
 replaces. An older model keeps working until then. It waits while a game is in use, and on connections with a data limit.
-The notch reads how far it is from the file in STATE.
+The assistant's corner reads how far it is from the file in STATE.
 """
 import glob
 import hashlib
@@ -206,12 +206,12 @@ class Setup:
                 if first and not told:
                     hold()
                     told = True
-                    notify("Local AI model is installing", "It's %.1f GB and downloads in the background. Apps and search work meanwhile."
+                    notify("Local AI model is installing", "It's %.1f GB and downloads in the background. Everything else works meanwhile."
                            % (self.total / 1e9))
                 self.install()
                 self.tell("ready")
                 if first:
-                    notify("The assistant is ready", "Press Super+A, or type a question where you search for apps.")
+                    notify("The assistant is ready", "Press Super+A, or click the star in the bottom left corner.")
                 return
             except Wait as reason:
                 self.tell("waiting", text=str(reason))

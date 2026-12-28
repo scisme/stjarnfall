@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Build the Hyprland plugins: hyprbars adds title bars to windows, and confined-floats keeps floating
-# windows on the screen. This runs in a separate Fedora container (see "stages" in recipe.yml), so none
-# of the build tools end up in the image.
+# Build the Hyprland plugin confined-floats, which keeps floating windows on the screen. This runs in a
+# separate Fedora container (see "stages" in recipe.yml), so none of the build tools end up in the image.
 set -euo pipefail
 
 out=/out/usr/lib64/hyprland/plugins
@@ -21,18 +20,6 @@ finish() { # name, built file, license
     rpm -q --qf '%{VERSION}-%{RELEASE}' hyprland-devel > "$out/$1.built-for"
 }
 
-hyprbars() {
-    set -e
-    git clone --quiet https://github.com/hyprwm/hyprland-plugins /tmp/plugins
-    # The project lists which of its versions fits each Hyprland version
-    hyprland=$(grep -rhoE 'GIT_COMMIT_HASH +"[0-9a-f]{40}"' /usr/include/hyprland/src/version.h | grep -oE '[0-9a-f]{40}')
-    fits=$(grep -F "\"$hyprland\"" /tmp/plugins/hyprpm.toml | head -1 | grep -oE '[0-9a-f]{40}' | sed -n 2p)
-    [ -n "$fits" ] || { echo "hyprbars has no version for this Hyprland yet"; return 1; }
-    git -C /tmp/plugins checkout --quiet "$fits"
-    make -C /tmp/plugins/hyprbars all
-    finish hyprbars /tmp/plugins/hyprbars/hyprbars.so /tmp/plugins/LICENSE
-}
-
 confined-floats() {
     set -e
     git clone --quiet https://github.com/mennemann/hyprland-confined-floats /tmp/confined-floats
@@ -50,7 +37,7 @@ confined-floats() {
 
 # Plugins are nice to have. The image works without them, so don't hold back other updates
 ( prepare ) || true
-for plugin in hyprbars confined-floats; do
+for plugin in confined-floats; do
     # Not in an "if" or before "||", because that would turn off "set -e" inside the function
     set +e
     ( "$plugin" )

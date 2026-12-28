@@ -15,15 +15,14 @@ ShellRoot {
     Bar {
         id: notch
         notifications: inbox
-        assistant: helper
         apps: appList
-        onPopupChanged: if (popup) spaces.open = history.open = false // only one menu at a time
+        onPopupChanged: if (popup) spaces.open = history.open = corner.open = false // only one menu at a time
     }
     Workspaces {
         id: spaces
         onOpenChanged: if (open) {
             notch.popup = "";
-            history.open = false;
+            history.open = corner.open = false;
         }
     }
     Dock {
@@ -35,13 +34,22 @@ ShellRoot {
         bar: notch
         onOpenChanged: if (open) {
             notch.popup = "";
-            spaces.open = false;
+            spaces.open = corner.open = false;
         }
     }
     Assistant {
         id: helper
         apps: appList
-        open: notch.popup === "assistant"
-        onClosed: notch.popup = ""
+        notifications: inbox
+        open: corner.open
+        onClosed: corner.open = false
+    }
+    AssistantCorner {
+        id: corner
+        assistant: helper
+        onOpenChanged: if (open) {
+            notch.popup = "";
+            spaces.open = history.open = false;
+        }
     }
 }

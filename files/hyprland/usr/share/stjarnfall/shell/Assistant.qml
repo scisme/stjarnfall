@@ -1,4 +1,4 @@
-// The assistant: answers questions and carries out requests, from the notch's search bar or with Super+A. assistant-helper
+// The assistant: answers questions and carries out requests, from the corner of the screen or with Super+A. assistant-helper
 // talks to the language model on this computer and carries out what it picks; AssistantPage draws what the helper reports
 import QtQuick
 import Quickshell
@@ -7,6 +7,7 @@ import Quickshell.Io
 Scope {
     id: root
     required property var apps
+    required property var notifications
     property bool open: false // its page is showing
     signal closed // it wants its page closed
 
@@ -30,8 +31,9 @@ Scope {
     property var found: [] // apps
     property string keywords: ""
     property var saw: null // what it has read from the screen
+    property bool acting: false // it's using the mouse and keyboard
     property var asking: null // something that needs a yes
-    property bool yes: false // the button picked with the arrow keys
+    property int picked: 0 // the button picked with the arrow keys: no, yes, or yes to all
 
     readonly property var examples: ["What does this window say?", "Check for updates", "Find me an app for editing photos"]
 
@@ -53,9 +55,9 @@ Scope {
         root.busy = true;
         root.send({ do: "ask", text: root.question });
     }
-    function reply(yes) {
+    function reply(yes, all = false) { // all: the other steps of this request in this window too
         root.asking = null;
-        root.send({ do: "answer", yes: yes });
+        root.send({ do: "answer", yes: yes, all: all });
     }
     function restart() {
         if (root.busy)
@@ -72,7 +74,9 @@ Scope {
             helper.running = true;
             root.send({ do: "open", apps: root.apps.all.map(a => ({ id: a.id, name: a.name })) });
         } else {
-            if (asking)
+            if (acting && busy) // closing it stops it
+                send({ do: "stop" });
+            else if (asking)
                 reply(false);
         }
     }
@@ -115,8 +119,14 @@ Scope {
                         break;
                     }
                     root.found = []; // it's about one of them now
-                    root.yes = false;
+                    root.picked = 0;
                     root.asking = news;
+                    break;
+                case "acting":
+                    root.acting = news.on;
+                    break;
+                case "silent":
+                    root.notifications.silent = news.on;
                     break;
                 case "launch":
                     root.apps.launch(news.id);
@@ -141,7 +151,7 @@ Scope {
                 root.answer = "The assistant stopped unexpectedly. Try again.";
                 root.problem = true;
             }
-            root.busy = root.aside = false;
+            root.busy = root.aside = root.acting = false;
             root.status = "";
             root.asking = null;
         }

@@ -11,9 +11,8 @@ Scope {
     id: root
     required property var apps
     required property var notifications
-    required property var assistant
 
-    property string popup: "" // the open page: "main", "assistant", "wifi", "notifications" or "power"
+    property string popup: "" // the open page: "main", "wifi", "notifications" or "power"
     property string query: "" // what is typed in the search bar
     property string confirming: "" // restart and shut down need a second click
     onPopupChanged: confirming = ""
@@ -99,7 +98,7 @@ Scope {
     IpcHandler {
         target: "bar"
         function popup(kind: string): void {
-            root.toggle(["assistant", "wifi", "notifications", "power"].includes(kind) ? kind : "main", root.focusedScreen());
+            root.toggle(["wifi", "notifications", "power"].includes(kind) ? kind : "main", root.focusedScreen());
         }
         function search(text: string): void { // opens it with something typed in
             if (root.popup !== "main")
@@ -158,8 +157,6 @@ Scope {
                     mainPage.reset();
                     search.forceActiveFocus();
                 }
-                if (wanted === "assistant")
-                    talk.start();
                 if (wanted === "notifications")
                     root.notifications.read();
                 growing = wanted !== "";
@@ -181,8 +178,7 @@ Scope {
 
             Notch {
                 id: notch
-                visible: !root.assistant.aside // out of the way while the assistant looks at the screen
-                readonly property Item view: window.page === "wifi" ? wifi : window.page === "power" ? powerPage : window.page === "notifications" ? messages : window.page === "assistant" ? talk : mainPage
+                readonly property Item view: window.page === "wifi" ? wifi : window.page === "power" ? powerPage : window.page === "notifications" ? messages : mainPage
                 readonly property int duration: window.growing ? 480 : 340
                 anchors.horizontalCenter: parent.horizontalCenter
 
@@ -363,14 +359,8 @@ Scope {
                         id: mainPage
                         current: window.page === "main"
                         width: 638
-                        height: 54 + (searching ? Math.min(3.5, Math.max(askHeight > 0 ? 0 : 1, Math.ceil(grid.count / grid.columns))) * grid.cellHeight + askHeight : Math.max(month.height, side.height) + (news.visible ? 44 : 0))
+                        height: 54 + (searching ? Math.min(3.5, Math.max(1, Math.ceil(grid.count / grid.columns))) * grid.cellHeight : Math.max(month.height, side.height))
                         property bool browsing: false // showing all apps
-                        readonly property int askHeight: root.assistant.usable && search.text.trim() !== "" ? 50 : 0
-                        function ask() { // the assistant
-                            const text = search.text;
-                            root.popup = "assistant";
-                            root.assistant.ask(text);
-                        }
                         readonly property bool searching: browsing || search.text.trim() !== ""
 
                         function start(app) {
@@ -407,7 +397,7 @@ Scope {
                                 x: 42
                                 height: parent.height
                                 visible: search.text === ""
-                                text: root.assistant.usable ? "Search apps, or ask something" : "Search apps"
+                                text: "Search apps"
                                 color: "#66ffffff"
                                 font.pixelSize: 15
                             }
@@ -430,9 +420,7 @@ Scope {
                                     const moves = { [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -grid.columns, [Qt.Key_Down]: grid.columns, [Qt.Key_Tab]: 1, [Qt.Key_Backtab]: -1 };
                                     const by = event.modifiers === Qt.NoModifier || event.key === Qt.Key_Backtab ? moves[event.key] : undefined;
                                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                        if (mainPage.askHeight > 0 && (grid.count === 0 || event.modifiers & Qt.ControlModifier))
-                                            mainPage.ask();
-                                        else if (mainPage.searching)
+                                        if (mainPage.searching)
                                             mainPage.start(grid.model[grid.currentIndex]);
                                     } else if (by !== undefined && mainPage.searching) {
                                         grid.currentIndex = Math.max(0, Math.min(grid.count - 1, grid.currentIndex + by));
@@ -474,7 +462,7 @@ Scope {
                             readonly property int columns: 6
                             y: 54
                             width: parent.width
-                            height: parent.height - y - mainPage.askHeight
+                            height: parent.height - y
                             cellWidth: Math.floor(width / columns)
                             cellHeight: 100
                             clip: true
@@ -529,76 +517,9 @@ Scope {
                             width: parent.width
                             height: grid.cellHeight
                             horizontalAlignment: Text.AlignHCenter
-                            visible: mainPage.searching && grid.count === 0 && mainPage.askHeight === 0
-                            text: "No apps found"
+                            visible: mainPage.searching && grid.count === 0
+                            text: "Nothing found"
                             color: "#80ffffff"
-                        }
-                        Item { // how far the assistant's model is
-                            id: news
-                            visible: !mainPage.searching && root.assistant.installing !== ""
-                            anchors.bottom: parent.bottom
-                            width: parent.width
-                            height: 30
-                            Label {
-                                height: 20
-                                width: parent.width
-                                elide: Text.ElideRight
-                                text: root.assistant.installing
-                                color: overNews.containsMouse ? "#ffffff" : "#99ffffff"
-                                font.pixelSize: 12
-                            }
-                            Rectangle {
-                                anchors.bottom: parent.bottom
-                                width: parent.width
-                                height: 3
-                                radius: 1.5
-                                color: "#26ffffff"
-                                Rectangle {
-                                    width: parent.width * root.assistant.progress
-                                    height: parent.height
-                                    radius: 1.5
-                                    color: "#ffffff"
-                                }
-                            }
-                            Hover {
-                                id: overNews
-                                onClicked: root.popup = "assistant"
-                            }
-                        }
-                        Rectangle { // asks the assistant instead
-                            visible: mainPage.askHeight > 0
-                            anchors.bottom: parent.bottom
-                            width: parent.width
-                            height: 44
-                            radius: 14
-                            color: overAsk.containsMouse ? "#29ffffff" : grid.count === 0 ? "#33ffffff" : "transparent"
-                            Image {
-                                x: 13
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 20
-                                height: 20
-                                sourceSize: Qt.size(40, 40)
-                                source: "file:///usr/share/icons/hicolor/scalable/places/stjarnfall-logo.svg"
-                            }
-                            Label {
-                                x: 42
-                                width: parent.width - 150
-                                height: parent.height
-                                elide: Text.ElideRight
-                                text: `Ask “${search.text.trim()}”`
-                            }
-                            Label {
-                                anchors.right: parent.right
-                                anchors.rightMargin: 14
-                                height: parent.height
-                                text: grid.count === 0 ? "Enter" : "Ctrl + Enter"
-                                color: "#80ffffff"
-                                font.pixelSize: 12
-                            }
-                            Hover {
-                                id: overAsk
-                                onClicked: mainPage.ask()
-                            }
                         }
 
                         Loader {
@@ -657,11 +578,6 @@ Scope {
                             focus: true
                             sourceComponent: powerView
                         }
-                    }
-                    AssistantPage {
-                        id: talk
-                        current: window.page === "assistant"
-                        assistant: root.assistant
                     }
                     NotificationList {
                         id: messages

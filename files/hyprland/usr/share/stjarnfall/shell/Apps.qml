@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Wayland
 
 Scope {
@@ -9,12 +10,13 @@ Scope {
 
     property var recent: [] // windows, the last used one first
     property var starting: ({}) // apps that were clicked but have no window yet
+    property var newIcons: ({}) // icon files of apps that were installed while this was running
 
     readonly property var windows: ToplevelManager.toplevels.values
     readonly property var all: DesktopEntries.applications.values.filter(a => !a.noDisplay)
         .sort((a, b) => a.name.localeCompare(b.name))
-    // Open apps in the order they were opened, and then the ones that are starting
-    readonly property var running: [...new Set([...windows.map(w => idOf(w.appId)), ...Object.keys(starting)])].filter(id => id)
+    // Open apps in the order they were opened, and then the ones that are starting. File dialogs belong to another app
+    readonly property var running: [...new Set([...windows.filter(w => !w.appId.startsWith("xdg-desktop-portal")).map(w => idOf(w.appId)), ...Object.keys(starting)])].filter(id => id)
 
     onWindowsChanged: { // an app with a window is no longer starting
         const left = Object.keys(starting).filter(id => windowsOf(id).length === 0);
@@ -40,11 +42,45 @@ Scope {
         const app = root.entry(id);
         const names = app ? [app.icon, "application-x-executable"] : [id.replace("steam_app_", "steam_icon_"), id, "input-gaming", "application-x-executable"];
         for (const candidate of names) {
-            const path = Quickshell.iconPath(candidate, true);
+            const path = Quickshell.iconPath(candidate, true) || root.newIcons[candidate];
             if (path)
                 return path;
         }
         return "file:///usr/share/icons/hicolor/scalable/places/stjarnfall-logo.svg"; // no icon of its own
+    }
+    // The list of icons is only read when the shell starts, so look for the files of newer apps
+    onAllChanged: look.restart()
+    Timer {
+        id: look
+        interval: 1000 // an installation changes several files
+        onTriggered: {
+            const missing = root.all.map(app => app.icon).filter(name => /^[\w.@+-]+$/.test(name) && !Quickshell.iconPath(name, true));
+            if (missing.length === 0)
+                return;
+            finder.running = false;
+            finder.command = ["sh", "-c", `
+                IFS=:
+                for name; do
+                    for data in $HOME/.local/share $XDG_DATA_DIRS; do
+                        for size in scalable 512x512 256x256 192x192 128x128 96x96 64x64 48x48; do
+                            for end in svg png; do
+                                file=$data/icons/hicolor/$size/apps/$name.$end
+                                [ -e "$file" ] && printf '%s\\t%s\\n' "$name" "$file" && continue 4
+                            done
+                        done
+                    done
+                done`, "sh", ...new Set(missing)];
+            finder.running = true;
+        }
+    }
+    Process {
+        id: finder
+        stdout: StdioCollector {
+            onStreamFinished: root.newIcons = text.split("\n").filter(line => line).reduce((all, line) => {
+                const [name, file] = line.split("\t");
+                return Object.assign(all, { [name]: "file://" + file });
+            }, {})
+        }
     }
     // Apps that match the text, or all of them without one. Names that begin with it come first
     function found(text) {

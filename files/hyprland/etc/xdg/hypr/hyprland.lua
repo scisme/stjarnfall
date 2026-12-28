@@ -213,7 +213,7 @@ hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
 hl.bind(mainMod .. " + V", function() toggle_floating() end)
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + Space", hl.dsp.exec_cmd(menu))
-hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell bar popup assistant"))
+hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell corner toggle"))
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("loginctl lock-session"))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell bar popup notifications"))
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen())
@@ -430,11 +430,11 @@ end
 hl.bind("SUPER + W", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell toggle"))
 
 ---------------------------------
----- FLOATING AND TITLE BARS ----
+---- FLOATING WINDOWS ----
 ---------------------------------
 
 -- Floating windows are loose from the grid. One that is nearly as large as the screen gets a handier size,
--- in the middle. Used by Super+V and the button in the title bars
+-- in the middle. Used by Super+V
 function toggle_floating()
     local window = hl.get_active_window()
     if not window then return end
@@ -449,14 +449,12 @@ function toggle_floating()
     end
 end
 
--- Plugins, from files/scripts/build-hyprland-plugins.sh. The image may lack one that doesn't fit this Hyprland
-for _, name in ipairs({ "hyprbars", "confined-floats" }) do
-    local plugin = "/usr/lib64/hyprland/plugins/" .. name .. ".so"
-    local file = io.open(plugin, "rb")
-    if file then
-        file:close()
-        hl.plugin.load(plugin)
-    end
+-- From files/scripts/build-hyprland-plugins.sh. The image may lack it if it doesn't fit this Hyprland
+local plugin = "/usr/lib64/hyprland/plugins/confined-floats.so"
+local file = io.open(plugin, "rb")
+if file then
+    file:close()
+    hl.plugin.load(plugin)
 end
 
 -- Floating windows can't be dragged off the screen or under the bar and dock. Not for games
@@ -465,51 +463,5 @@ if hl.plugin.confined_floats then
         name  = "keep-floating-windows-on-screen",
         match = { class = "negative:^(steam_app_.*|gamescope|.*\\.exe)$" },
         ["confined-floats:confine"] = true,
-    })
-end
-
--- Title bars on windows
-if hl.plugin.hyprbars then
-    hl.config({
-        plugin = {
-            hyprbars = {
-                bar_height                 = 30,
-                bar_color                  = "rgba(08080c66)",
-                bar_blur                   = true,
-                ["col.text"]               = "rgba(ffffffd9)",
-                bar_text_font              = "Noto Sans",
-                bar_text_size              = 10,
-                bar_text_weight            = "semibold",
-                bar_text_align             = "center",
-                bar_buttons_alignment      = "right",
-                bar_padding                = 12,
-                bar_button_padding         = 9,
-                bar_part_of_window         = true,
-                bar_precedence_over_border = true,
-                icon_on_hover              = true,
-                inactive_button_color      = "rgba(ffffff33)",
-                on_double_click            = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
-            },
-        },
-    })
-    hl.plugin.hyprbars.add_button({
-        bg_color = "rgb(ffffff)", fg_color = "rgb(08080c)", size = 13, icon = "󰅖",
-        action   = "hyprctl dispatch 'hl.dsp.window.close()'",
-    })
-    -- Fullscreen hides the title bar too, so Super+F is the way back
-    hl.plugin.hyprbars.add_button({
-        bg_color = "rgba(ffffff99)", fg_color = "rgb(08080c)", size = 13, icon = "󰘖",
-        action   = "hyprctl dispatch 'hl.dsp.window.fullscreen()'",
-    })
-    -- Floating: loose from the grid, to drag around by its title bar
-    hl.plugin.hyprbars.add_button({
-        bg_color = "rgba(ffffff99)", fg_color = "rgb(08080c)", size = 13, icon = "󰖲",
-        action   = "hyprctl eval 'toggle_floating()'",
-    })
-    -- Not on games
-    hl.window_rule({
-        name  = "no-bars-on-games",
-        match = { class = "^(steam_app_.*|gamescope|.*\\.exe)$" },
-        ["hyprbars:no_bar"] = true,
     })
 end
