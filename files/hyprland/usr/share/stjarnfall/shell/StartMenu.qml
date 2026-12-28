@@ -30,6 +30,9 @@ Scope {
         { name: "Shut down", icon: "\u{f0425}", ask: true, run: "systemctl poweroff" }
     ]
 
+    function focusedScreen() {
+        return Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0];
+    }
     function toggle(screen) {
         if (!root.open) {
             root.onScreen = screen;
@@ -68,7 +71,7 @@ Scope {
     IpcHandler {
         target: "start"
         function toggle(): void {
-            root.toggle(Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]);
+            root.toggle(root.focusedScreen());
         }
         function find(text: string): string {
             return root.found(text).slice(0, 5).map(a => a.name).join(", ");

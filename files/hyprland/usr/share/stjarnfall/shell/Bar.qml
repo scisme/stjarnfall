@@ -138,7 +138,7 @@ Scope {
     IpcHandler {
         target: "bar"
         function popup(kind: string): void {
-            root.toggle(kind, Quickshell.screens[0]);
+            root.toggle(kind, root.startMenu.focusedScreen());
         }
         function wifi(): string { // without network names
             const s = wifi.state;
@@ -478,6 +478,7 @@ Scope {
                 height: now.height
                 Loader {
                     id: content
+                    focus: true
                     sourceComponent: ({ calendar: calendar, volume: volumeView, power: powerView })[overlay.kind] ?? null
                 }
                 Wifi {
@@ -684,16 +685,47 @@ Scope {
         id: powerView
 
         Column {
+            id: powerList
+            property int current: -1 // picked with the arrow keys
+            function choose(it) {
+                if (it.ask && overlay.confirming !== it.name) {
+                    overlay.confirming = it.name;
+                    return;
+                }
+                root.popup = "";
+                if (it.exit)
+                    Hyprland.dispatch("hl.dsp.exit()");
+                else
+                    root.run(it.run);
+            }
+            function move(steps) {
+                const count = root.startMenu.power.length;
+                overlay.confirming = "";
+                current = current < 0 ? (steps > 0 ? 0 : count - 1) : (current + steps + count) % count;
+            }
+            focus: true
+            Keys.onUpPressed: move(-1)
+            Keys.onDownPressed: move(1)
+            Keys.onReturnPressed: if (current >= 0) choose(root.startMenu.power[current])
+            Keys.onEnterPressed: if (current >= 0) choose(root.startMenu.power[current])
+            Connections { // the same menu can open again before it has slid away
+                target: root
+                function onPopupChanged() {
+                    powerList.current = -1;
+                }
+            }
+
             Repeater {
                 model: root.startMenu.power
                 Rectangle {
                     id: action
                     required property var modelData
+                    required property int index
                     readonly property bool sure: overlay.confirming === modelData.name
                     width: 190
                     height: 38
                     radius: 11
-                    color: sure ? "#ff8fa3" : choice.containsMouse ? "#29ffffff" : "transparent"
+                    color: sure ? "#ff8fa3" : choice.containsMouse || powerList.current === index ? "#29ffffff" : "transparent"
                     Glyph {
                         x: 12
                         height: parent.height
@@ -709,18 +741,7 @@ Scope {
                     }
                     Hover {
                         id: choice
-                        onClicked: {
-                            const it = action.modelData;
-                            if (it.ask && !action.sure) {
-                                overlay.confirming = it.name;
-                                return;
-                            }
-                            root.popup = "";
-                            if (it.exit)
-                                Hyprland.dispatch("hl.dsp.exit()");
-                            else
-                                root.run(it.run);
-                        }
+                        onClicked: powerList.choose(action.modelData)
                     }
                 }
             }

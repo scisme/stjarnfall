@@ -28,9 +28,8 @@ modules:
         - greetd
         - greetd-selinux
         - tuigreet
-        # Bar, dock and menus (quickshell), app launcher, notifications and clipboard history
+        # Bar, dock and menus (quickshell), notifications and clipboard history
         - quickshell
-        - rofi
         - SwayNotificationCenter
         - cliphist
         # Apps that replace the KDE ones

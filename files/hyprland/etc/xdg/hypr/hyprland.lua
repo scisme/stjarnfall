@@ -23,7 +23,7 @@ dofile("/usr/share/stjarnfall/hardware.lua")
 -- Set programs that you use
 local terminal    = "kitty"
 local fileManager = "thunar"
-local menu        = "rofi -show drun -show-icons"
+local menu        = "/usr/libexec/stjarnfall-shell start toggle"
 
 
 -------------------
@@ -216,8 +216,8 @@ hl.bind(mainMod .. " + Space", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("loginctl lock-session"))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("swaync-client -t"))
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen())
-hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-power-menu"))
-hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("cliphist list | rofi -dmenu -p Clipboard | cliphist decode | wl-copy"))
+hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell bar popup power"))
+hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell clipboard toggle"))
 
 -- Screenshots: choose an area, or the whole screen. Saved in Pictures and copied.
 hl.bind("Print", hl.dsp.exec_cmd("hyprshot -m region"))
@@ -318,10 +318,10 @@ hl.window_rule({
 ---- PANELS AND POPUPS ----
 ---------------------------
 
--- Blur behind the bar, dock, popups, launcher and notifications
+-- Blur behind the bar, dock, popups and notifications
 hl.layer_rule({
     name         = "blur-panels",
-    match        = { namespace = "^(stjarnfall-bar|dock|stjarnfall-popup|rofi|swaync-.*)$" },
+    match        = { namespace = "^(stjarnfall-bar|dock|stjarnfall-popup|swaync-.*)$" },
     blur         = true,
     ignore_alpha = 0.1,
 })

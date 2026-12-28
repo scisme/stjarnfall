@@ -14,7 +14,7 @@ for file in passwd group; do
 done
 sed -i '/^greetd:/d' /etc/shadow /etc/gshadow
 
-chmod 755 /usr/libexec/stjarnfall-power-menu /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter \
+chmod 755 /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter \
     /usr/share/stjarnfall/shell/wifi-helper
 
 # Notifications: our look on top of the default one, and some space around the panel
@@ -43,7 +43,7 @@ sed -i 's/kdialog --title=Steam --icon=steam --msgbox=/zenity --info --icon=stea
 
 # Fail the build instead of shipping an image without a working login or desktop
 [ "$(basename "$(readlink /etc/systemd/system/display-manager.service)")" = greetd.service ]
-test -e /usr/share/backgrounds/default.jxl
+test -e /usr/share/backgrounds/stjarnfall.jpg
 rpm -q hyprland quickshell xorg-x11-server-Xwayland terra-gamescope
 # Hyprland refuses to run as root, so check the settings as "nobody" (65534). runuser
 # doesn't work here, because it needs a login session and a build can't open one.
