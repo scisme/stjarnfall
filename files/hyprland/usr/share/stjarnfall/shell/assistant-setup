@@ -87,13 +87,17 @@ class Setup:
         with open(os.path.join(HERE, "../assistant/models.json")) as file:
             wanted = json.load(file)
         self.image, self.image_size = wanted["image"], wanted["image_size"]
-        self.model = choose(wanted["models"], graphics_memory())
+        memory = graphics_memory()
+        self.model = choose(wanted["models"], memory)
+        # Several conversations at once, so background research doesn't hold up questions. Needs 2.5 GB more with the largest model
+        places = 4 if memory >= 15 else 1
         self.files = [self.model["eyes"], self.model["model"]]
         self.total = self.image_size + sum(f["size"] for f in self.files)
         self.have = 0
         self.settings = "".join("%s=%s\n" % pair for pair in (
             ("IMAGE", self.image), ("NAME", self.model["name"]),
-            ("MODEL", self.path(self.model["model"], "")), ("EYES", self.path(self.model["eyes"], ""))))
+            ("MODEL", self.path(self.model["model"], "")), ("EYES", self.path(self.model["eyes"], "")),
+            ("CONTEXT", 16384 * places), ("PLACES", places)))
 
     def path(self, file, folder=FOLDER):
         return os.path.join(folder, self.model["name"], file["file"])

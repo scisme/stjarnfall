@@ -239,6 +239,31 @@ NotchPage {
                 color: page.assistant.problem ? "#ff8fa3" : "#ffffff"
             }
 
+            Column { // web pages it has read, which open in the user's own browser
+                visible: page.assistant.sources.length > 0 && !page.assistant.busy
+                width: parent.width
+                spacing: 4
+                Repeater {
+                    model: page.assistant.sources
+                    Label {
+                        id: source
+                        required property var modelData
+                        width: Math.min(implicitWidth, body.width)
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        text: modelData.title && modelData.title !== modelData.site ? `${modelData.site}  ·  ${modelData.title}` : modelData.site
+                        color: visit.containsMouse ? "#ffffff" : "#99b4c4ff"
+                        font.pixelSize: 12
+                        MouseArea {
+                            id: visit
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: page.assistant.openPage(source.modelData.address)
+                        }
+                    }
+                }
+            }
+
             Column { // apps it has found
                 visible: page.assistant.found.length > 0
                 width: parent.width
@@ -356,6 +381,104 @@ NotchPage {
                     loops: Animation.Infinite
                     NumberAnimation { to: 0.45; duration: 900; easing.type: Easing.InOutSine }
                     NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
+                }
+            }
+
+            Column { // what is being looked into in the background
+                visible: page.assistant.tasks.length > 0 && !page.assistant.asking
+                width: parent.width
+                spacing: 2
+                Repeater {
+                    model: page.assistant.tasks.filter(t => t.id !== page.assistant.shown)
+                    Rectangle {
+                        id: task
+                        required property var modelData
+                        readonly property bool finished: ["done", "problem"].includes(modelData.stage)
+                        width: body.width
+                        height: 46 + (finished || modelData.parts.length === 0 ? 0 : parts.height + 8)
+                        radius: 11
+                        color: openTask.containsMouse && finished ? "#24ffffff" : "#0fffffff"
+                        Label {
+                            x: 10
+                            y: 5
+                            width: parent.width - 50
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            text: task.modelData.question
+                            font.pixelSize: 13
+                        }
+                        Label {
+                            x: 10
+                            y: 25
+                            width: parent.width - 50
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            text: task.modelData.stage === "done" ? "Finished. Click to read" : task.modelData.stage === "problem" ? "Couldn't find out" : `${task.modelData.status}…`
+                            color: task.modelData.stage === "done" ? "#99b4c4ff" : "#80ffffff"
+                            font.pixelSize: 12
+                        }
+                        Column { // the questions it was divided into
+                            id: parts
+                            x: 10
+                            y: 46
+                            visible: !task.finished
+                            spacing: 5
+                            Repeater {
+                                model: task.modelData.parts
+                                Row {
+                                    id: part
+                                    required property var modelData
+                                    readonly property bool finished: modelData.stage === "done"
+                                    spacing: 8
+                                    Rectangle {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 6
+                                        height: 6
+                                        radius: 3
+                                        color: part.finished ? "#b4c4ff" : part.modelData.stage === "problem" ? "#ff8fa3" : "#40ffffff"
+                                    }
+                                    Label {
+                                        width: Math.min(implicitWidth, 270)
+                                        elide: Text.ElideRight
+                                        maximumLineCount: 1
+                                        text: part.modelData.question
+                                        color: "#b3ffffff"
+                                        font.pixelSize: 12
+                                    }
+                                    Label {
+                                        width: Math.min(implicitWidth, 190)
+                                        elide: Text.ElideRight
+                                        maximumLineCount: 1
+                                        text: part.finished ? "Finished" : part.modelData.stage === "problem" ? "Couldn't find out" : `${part.modelData.status}…`
+                                        color: "#66ffffff"
+                                        font.pixelSize: 12
+                                    }
+                                }
+                            }
+                        }
+                        MouseArea {
+                            id: openTask
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: page.assistant.showTask(task.modelData.id)
+                        }
+                        Text { // stop it, or remove it from the list
+                            anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            y: (46 - height) / 2
+                            text: "\u{f0156}"
+                            color: drop.containsMouse ? "#ffffff" : "#80ffffff"
+                            font.family: "Symbols Nerd Font"
+                            font.pixelSize: 16
+                            MouseArea {
+                                id: drop
+                                anchors.fill: parent
+                                anchors.margins: -8
+                                hoverEnabled: true
+                                onClicked: page.assistant.send({ do: "drop_task", id: task.modelData.id })
+                            }
+                        }
+                    }
                 }
             }
         }

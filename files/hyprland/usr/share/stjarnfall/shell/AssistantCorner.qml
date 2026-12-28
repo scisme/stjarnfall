@@ -16,6 +16,13 @@ Scope {
         root.open = !root.open;
     }
 
+    Connections {
+        target: root.assistant
+        function onWanted() {
+            if (!root.open)
+                root.toggle(Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]);
+        }
+    }
     IpcHandler {
         target: "corner"
         function toggle(): void {
@@ -72,7 +79,7 @@ Scope {
                         easing.type: Easing.OutQuint
                     }
                 }
-                readonly property string news: root.assistant.installing // shown under the mouse while the model installs
+                readonly property string news: root.assistant.installing || (root.assistant.running.length ? "Looking something up in the background" : "") // shown under the mouse
                 readonly property real restWidth: 46 + (news ? caption.implicitWidth + 14 : 4) * hover
                 readonly property real restHeight: 40 + 4 * hover
                 anchors.left: parent.left

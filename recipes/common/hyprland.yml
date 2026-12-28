@@ -72,3 +72,4 @@ modules:
   - type: script
     scripts:
       - set-up-hyprland.sh
+      - install-agent-browser.sh

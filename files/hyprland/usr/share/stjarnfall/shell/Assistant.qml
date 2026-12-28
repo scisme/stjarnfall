@@ -10,6 +10,7 @@ Scope {
     required property var notifications
     property bool open: false // its page is showing
     signal closed // it wants its page closed
+    signal wanted // a notification about finished research was clicked
 
     // How far the language model is, reported by assistant-setup
     property bool usable: false
@@ -30,6 +31,10 @@ Scope {
     property bool problem: false
     property var found: [] // apps
     property string keywords: ""
+    property var sources: [] // web pages it has read
+    property var tasks: [] // research in the background: { id, question, stage, status, answer, sources }
+    property int shown: 0 // the finished research on the page, or 0
+    readonly property var running: tasks.filter(t => ["waiting", "running"].includes(t.stage))
     property var saw: null // what it has read from the screen
     property bool acting: false // it's using the mouse and keyboard
     property var asking: null // something that needs a yes
@@ -44,6 +49,8 @@ Scope {
     function clear() {
         root.question = root.answer = root.status = "";
         root.found = [];
+        root.sources = [];
+        root.shown = 0;
         root.saw = root.asking = null;
         root.problem = false;
     }
@@ -64,6 +71,21 @@ Scope {
             root.send({ do: "stop" });
         root.clear();
         root.send({ do: "new" });
+    }
+    function showTask(id) {
+        const task = root.tasks.find(t => t.id === id);
+        if (!task || root.busy || !task.answer)
+            return;
+        root.clear();
+        root.shown = id;
+        root.question = task.question;
+        root.answer = task.answer;
+        root.problem = task.stage === "problem";
+        root.sources = task.sources;
+    }
+    function openPage(address) { // in the user's own browser
+        root.send(root.shown ? { do: "task_page", id: root.shown, address: address } : { do: "page", address: address });
+        root.closed();
     }
     function setup() {
         root.install = "";
@@ -115,6 +137,16 @@ Scope {
                     root.found = news.apps;
                     root.keywords = news.keywords;
                     break;
+                case "sources":
+                    root.sources = news.pages;
+                    break;
+                case "tasks":
+                    root.tasks = news.tasks;
+                    break;
+                case "open_task":
+                    root.showTask(news.id);
+                    root.wanted();
+                    break;
                 case "saw":
                     root.saw = news;
                     break;
@@ -157,6 +189,7 @@ Scope {
                 root.problem = true;
             }
             root.busy = root.aside = root.acting = false;
+            root.tasks = [];
             root.status = "";
             root.asking = null;
         }
