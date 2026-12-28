@@ -1,8 +1,8 @@
 #!/bin/sh
-# The notch, dock, notifications, clipboard history and workspaces. Without arguments it starts them; with arguments it
-# talks to the running ones, for example: stjarnfall-shell toggle, stjarnfall-shell bar popup main
+# The notch, dock, notifications, clipboard history, assistant and workspace overview. Without arguments it starts them; with arguments
+# it talks to the running ones, for example: stjarnfall-shell toggle, stjarnfall-shell bar popup main
 shell=/usr/share/stjarnfall/shell
 if [ $# -eq 0 ]; then exec quickshell -p "$shell"; fi
 target=overview
-case "$1" in bar|dock|notifications|clipboard) target=$1; shift ;; esac
+case "$1" in bar|dock|notifications|clipboard|assistant) target=$1; shift ;; esac
 exec quickshell ipc -p "$shell" call "$target" "$@"

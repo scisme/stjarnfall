@@ -1,0 +1,240 @@
+#!/usr/bin/python3
+"""Installs the assistant's language model in the background, started by stjarnfall-assistant-setup.service at every login.
+
+Picks the biggest model in models.json that fits the graphics card, downloads it, checks it and removes the one it
+replaces. An older model keeps working until then. It waits while a game is in use, and on connections with a data limit.
+The notch reads how far it is from the file in STATE.
+"""
+import glob
+import hashlib
+import http.client
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FOLDER = os.path.expanduser("~/.local/share/stjarnfall-assistant")
+CHOSEN = os.path.join(FOLDER, "chosen.env")  # read by stjarnfall-assistant.service
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
+STATE = os.path.join(RUNTIME, "stjarnfall-assistant-setup.json")
+ANYWAY = os.path.join(RUNTIME, "stjarnfall-assistant-anyway")  # made by the panel: use a connection with a data limit too
+CARDS = "/sys/class/drm/card*/device/mem_info_vram_total"
+SERVICE = "stjarnfall-assistant.service"
+
+
+class Problem(Exception):
+    """Something that waiting doesn't solve, in plain words"""
+
+
+class Wait(Exception):
+    """A reason to try again later, in plain words"""
+
+
+def tell(stage, part=0, **more):
+    """stage is "installing", "waiting", "problem" or "ready"."""
+    state = {"stage": stage, "part": round(part, 4), "usable": os.path.exists(CHOSEN), **more}
+    with open(STATE + ".new", "w") as file:
+        json.dump(state, file)
+    os.rename(STATE + ".new", STATE)
+
+
+def notify(title, text):
+    subprocess.run(["notify-send", "--app-name=Assistant", "--icon=stjarnfall-logo", title, text], capture_output=True)
+
+
+def output(*command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def graphics_memory():
+    """The memory of the biggest graphics card in GB. The total, because how much is free changes all the time."""
+    sizes = [0]
+    for path in glob.glob(CARDS):
+        try:
+            with open(path) as file:
+                sizes.append(int(file.read()))
+        except (OSError, ValueError):
+            pass
+    return max(sizes) / 2 ** 30
+
+
+def choose(models, memory):
+    # Cards report a little less than what is on the box
+    return next(m for m in sorted(models, key=lambda m: -m["memory_gb"]) if memory >= m["memory_gb"] * 0.95)
+
+
+def hold():
+    """Raises Wait when now is a bad time."""
+    if "active workspace: game" in output("hyprctl", "monitors"):
+        raise Wait("Waiting until you're done playing")
+    metered = output("busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+                     "org.freedesktop.NetworkManager", "Metered").split()
+    if metered[-1:] in (["1"], ["3"]) and not os.path.exists(ANYWAY):  # yes, or probably
+        raise Wait("Waiting for a connection without a data limit")
+
+
+class Setup:
+    def __init__(self):
+        with open(os.path.join(HERE, "../assistant/models.json")) as file:
+            wanted = json.load(file)
+        self.image, self.image_size = wanted["image"], wanted["image_size"]
+        self.model = choose(wanted["models"], graphics_memory())
+        self.files = [self.model["eyes"], self.model["model"]]
+        self.total = self.image_size + sum(f["size"] for f in self.files)
+        self.have = 0
+        self.settings = "".join("%s=%s\n" % pair for pair in (
+            ("IMAGE", self.image), ("NAME", self.model["name"]),
+            ("MODEL", self.path(self.model["model"], "")), ("EYES", self.path(self.model["eyes"], ""))))
+
+    def path(self, file, folder=FOLDER):
+        return os.path.join(folder, self.model["name"], file["file"])
+
+    def tell(self, stage, **more):
+        tell(stage, self.have / self.total, name=self.model["name"], size="%.1f GB" % (self.total / 1e9), **more)
+
+    def has_image(self):
+        return subprocess.run(["podman", "image", "exists", self.image], capture_output=True).returncode == 0
+
+    def there(self, file):
+        path = self.path(file)
+        return os.path.exists(path) and os.path.getsize(path) == file["size"]
+
+    def chosen(self):
+        try:
+            with open(CHOSEN) as file:
+                return file.read()
+        except OSError:
+            return ""
+
+    def done(self):
+        return self.chosen() == self.settings and all(self.there(f) for f in self.files) and self.has_image()
+
+    def install(self):
+        os.makedirs(os.path.join(FOLDER, self.model["name"]), exist_ok=True)
+        left = sum(f["size"] for f in self.files if not self.there(f))
+        if shutil.disk_usage(FOLDER).free < left + 5e9:
+            raise Problem("There isn't enough free disk space. The assistant needs %.0f GB." % ((left + 5e9) / 1e9))
+        hold()
+        self.have = 0
+        self.tell("installing")
+        if not self.has_image():
+            pull = subprocess.run(["podman", "pull", "--quiet", self.image], capture_output=True, text=True)
+            if pull.returncode:
+                print(pull.stderr.strip()[-500:], file=sys.stderr)
+                raise Wait("Waiting for the internet")
+        self.have = self.image_size
+        for file in self.files:
+            self.download(file)
+        self.finish()
+
+    def download(self, file):
+        path, before, count = self.path(file), self.have, file["size"]
+        if not self.there(file):
+            part, check, have = path + ".part", hashlib.sha256(), 0
+            if os.path.exists(part) and os.path.getsize(part) <= count:
+                with open(part, "rb") as old:  # carry on where it stopped
+                    while block := old.read(1 << 22):
+                        check.update(block)
+                        have += len(block)
+            looked = shown = time.monotonic()
+            while have < count:
+                request = urllib.request.Request("%s/%s" % (self.model["source"], file["file"]), headers={
+                    "User-Agent": "stjarnfall-assistant", "Range": "bytes=%d-" % have})
+                start = have
+                try:
+                    with urllib.request.urlopen(request, timeout=20) as answer:
+                        if have and answer.status != 206:  # it starts over from the beginning
+                            check, have = hashlib.sha256(), 0
+                        with open(part, "ab" if have else "wb") as new:
+                            while block := answer.read(1 << 20):
+                                new.write(block)
+                                check.update(block)
+                                have += len(block)
+                                now = time.monotonic()
+                                if now - shown > 0.5:
+                                    shown, self.have = now, before + have
+                                    self.tell("installing")
+                                if now - looked > 5:
+                                    looked = now
+                                    hold()
+                except urllib.error.HTTPError as error:
+                    if error.code < 500 and error.code != 429:
+                        raise Problem("The model can't be downloaded any more (%d). An update of the system may solve it." % error.code)
+                    raise Wait("Waiting for the download to answer")
+                except (OSError, http.client.HTTPException):
+                    if have == start:
+                        raise Wait("Waiting for the internet")
+                if have == start:
+                    raise Wait("Waiting for the internet")
+            if have != count or check.hexdigest() != file["sha256"]:
+                os.remove(part)
+                raise Problem("The downloaded model was damaged")
+            os.rename(part, path)
+        self.have = before + count
+
+    def finish(self):
+        """Starts using the new model and removes what it replaces."""
+        old = re.search(r"^IMAGE=(.+)$", self.chosen(), re.M)
+        with open(CHOSEN + ".new", "w") as file:
+            file.write(self.settings)
+        os.rename(CHOSEN + ".new", CHOSEN)
+        subprocess.run(["systemctl", "--user", "stop", SERVICE], capture_output=True)  # the next question starts the new one
+        for name in os.listdir(FOLDER):
+            path = os.path.join(FOLDER, name)
+            if name.startswith("Qwen") and name != self.model["name"] and os.path.isdir(path):
+                shutil.rmtree(path)
+        if old and old[1] != self.image:
+            subprocess.run(["podman", "rmi", old[1]], capture_output=True)
+
+    def main(self):
+        if self.done():
+            self.tell("ready")
+            return
+        first, told, damaged = not self.chosen(), False, 0
+        while True:
+            pause = 15
+            try:
+                if first and not told:
+                    hold()
+                    told = True
+                    notify("Local AI model is installing", "It's %.1f GB and downloads in the background. Apps and search work meanwhile."
+                           % (self.total / 1e9))
+                self.install()
+                self.tell("ready")
+                if first:
+                    notify("The assistant is ready", "Press Super+A, or type a question where you search for apps.")
+                return
+            except Wait as reason:
+                self.tell("waiting", text=str(reason))
+            except Problem as problem:
+                damaged += 1
+                if "damaged" not in str(problem) or damaged > 1:  # once is bad luck
+                    self.tell("problem", text=str(problem))
+                    return
+                pause = 0
+            except OSError as error:
+                print("assistant-setup: %r" % error, file=sys.stderr)
+                self.tell("problem", text="The model couldn't be saved on the disk")
+                return
+            for _ in range(pause):  # the panel's button ends the wait
+                if os.path.exists(ANYWAY) and "data limit" in str(self.last_text()):
+                    break
+                time.sleep(1)
+
+    @staticmethod
+    def last_text():
+        with open(STATE) as file:
+            return json.load(file).get("text", "")
+
+
+if __name__ == "__main__":
+    Setup().main()

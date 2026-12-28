@@ -1,0 +1,185 @@
+// The assistant: answers questions and carries out requests, from the notch's search bar or with Super+A. assistant-helper
+// talks to the language model on this computer and carries out what it picks; AssistantPage draws what the helper reports
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Scope {
+    id: root
+    required property var apps
+    property bool open: false // its page is showing
+    signal closed // it wants its page closed
+
+    // How far the language model is, reported by assistant-setup
+    property bool usable: false
+    property string install: "" // "installing", "waiting", "problem", "ready", or empty before it has started
+    property string installText: ""
+    property real progress: 0
+    property string need: ""
+    readonly property string stage: usable ? "ready" : "setup"
+    readonly property string installing: usable ? "" : install === "installing" ? `Local AI model is installing · ${Math.floor(progress * 100)}%`
+        : install === "waiting" ? `Local AI model: ${installText.charAt(0).toLowerCase()}${installText.slice(1)}`
+        : install === "problem" ? "The local AI model couldn't be installed" : ""
+
+    property bool busy: false
+    property bool aside: false // out of the way while a picture is taken
+    property string question: ""
+    property string answer: ""
+    property string status: ""
+    property bool problem: false
+    property var found: [] // apps
+    property string keywords: ""
+    property var saw: null // what it has read from the screen
+    property var asking: null // something that needs a yes
+    property bool yes: false // the button picked with the arrow keys
+
+    readonly property var examples: ["What does this window say?", "Check for updates", "Find me an app for editing photos"]
+
+    function send(message) {
+        if (helper.running)
+            helper.write(JSON.stringify(message) + "\n");
+    }
+    function clear() {
+        root.question = root.answer = root.status = "";
+        root.found = [];
+        root.saw = root.asking = null;
+        root.problem = false;
+    }
+    function ask(text) {
+        if (!text.trim() || root.busy || root.stage !== "ready")
+            return;
+        root.clear();
+        root.question = text.trim();
+        root.busy = true;
+        root.send({ do: "ask", text: root.question });
+    }
+    function reply(yes) {
+        root.asking = null;
+        root.send({ do: "answer", yes: yes });
+    }
+    function restart() {
+        if (root.busy)
+            root.send({ do: "stop" });
+        root.clear();
+        root.send({ do: "new" });
+    }
+    function setup() {
+        root.install = "";
+        root.send({ do: "setup" });
+    }
+    onOpenChanged: {
+        if (open) {
+            helper.running = true;
+            root.send({ do: "open", apps: root.apps.all.map(a => ({ id: a.id, name: a.name })) });
+        } else {
+            if (asking)
+                reply(false);
+        }
+    }
+
+    Process {
+        id: helper
+        command: ["/usr/bin/python3", `${Quickshell.shellDir}/assistant-helper`]
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => {
+                let news;
+                try {
+                    news = JSON.parse(line);
+                } catch (error) {
+                    console.warn("assistant: unexpected answer from the helper");
+                    return;
+                }
+                switch (news.type) {
+                case "status":
+                    root.status = news.text;
+                    break;
+                case "text":
+                    root.status = "";
+                    root.answer = news.text;
+                    break;
+                case "problem":
+                    root.answer = news.text;
+                    root.problem = true;
+                    break;
+                case "apps":
+                    root.found = news.apps;
+                    root.keywords = news.keywords;
+                    break;
+                case "saw":
+                    root.saw = news;
+                    break;
+                case "confirm":
+                    if (!root.open) { // nobody is there to answer
+                        root.send({ do: "answer", yes: false });
+                        break;
+                    }
+                    root.found = []; // it's about one of them now
+                    root.yes = false;
+                    root.asking = news;
+                    break;
+                case "launch":
+                    root.apps.launch(news.id);
+                    break;
+                case "hide":
+                    root.aside = true;
+                    gone.restart();
+                    break;
+                case "show":
+                    root.aside = false;
+                    break;
+                case "done":
+                    root.busy = false;
+                    root.status = "";
+                    root.asking = null;
+                    break;
+                }
+            }
+        }
+        onExited: {
+            if (root.busy) {
+                root.answer = "The assistant stopped unexpectedly. Try again.";
+                root.problem = true;
+            }
+            root.busy = root.aside = false;
+            root.status = "";
+            root.asking = null;
+        }
+    }
+    Timer { // long enough for the screen to have been drawn without the panel
+        id: gone
+        interval: 150
+        onTriggered: root.send({ do: "hidden" })
+    }
+
+    FileView {
+        id: setupState
+        path: `${Quickshell.env("XDG_RUNTIME_DIR")}/stjarnfall-assistant-setup.json`
+        printErrors: false // it isn't there before the first login is done
+        onLoaded: {
+            try {
+                const state = JSON.parse(text());
+                root.usable = state.usable;
+                root.progress = state.part;
+                root.need = state.size;
+                root.installText = state.text ?? "";
+                root.install = state.stage;
+            } catch (error) {
+                console.warn("assistant: the setup file can't be read");
+            }
+        }
+    }
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.install !== "ready"
+        onTriggered: setupState.reload()
+    }
+
+    IpcHandler {
+        target: "assistant"
+        function state(): string { // without what was asked or answered
+            return JSON.stringify({ open: root.open, stage: root.stage, install: root.install, part: root.progress, busy: root.busy, asking: root.asking !== null, apps: root.found.length, saw: root.saw !== null, problem: root.problem });
+        }
+    }
+}

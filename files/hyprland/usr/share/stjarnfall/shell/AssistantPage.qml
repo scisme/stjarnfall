@@ -1,0 +1,345 @@
+// The assistant's page in the open notch
+import QtQuick
+
+NotchPage {
+    id: page
+    required property var assistant
+    width: 540
+    height: 42 + (body.height > 0 ? Math.min(body.height, 470) + 14 : 0)
+    function start() {
+        search.text = "";
+        search.forceActiveFocus();
+    }
+
+    component Label: Text {
+        color: "#ffffff"
+        textFormat: Text.PlainText // never links or pictures from the model
+        font.family: "Noto Sans"
+        font.pixelSize: 14
+    }
+    component Button: Rectangle {
+        id: button
+        property string text
+        property bool strong: false
+        property bool picked: false
+        signal clicked
+        width: caption.implicitWidth + 32
+        height: 34
+        radius: 11
+        color: strong ? (over.containsMouse ? "#ffffff" : "#e6ffffff") : over.containsMouse ? "#33ffffff" : "#1affffff"
+        border.width: picked ? 2 : 0
+        border.color: strong ? "#8c9fb4ff" : "#b3ffffff"
+        Label {
+            id: caption
+            anchors.centerIn: parent
+            text: button.text
+            color: button.strong ? "#08080c" : "#ffffff"
+        }
+        MouseArea {
+            id: over
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: button.clicked()
+        }
+    }
+
+    Rectangle {
+        id: field
+        width: parent.width
+        height: 42
+        radius: 14
+        color: "#1affffff"
+        Image {
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            width: 20
+            height: 20
+            sourceSize: Qt.size(40, 40)
+            source: "file:///usr/share/icons/hicolor/scalable/places/stjarnfall-logo.svg"
+        }
+        Label {
+            x: 42
+            anchors.verticalCenter: parent.verticalCenter
+            visible: search.text === ""
+            text: page.assistant.stage === "setup" ? "The assistant isn't ready yet" : page.assistant.question ? "Ask something more" : "Ask or tell me something"
+            color: "#66ffffff"
+            font.pixelSize: 15
+        }
+        // The keys keep working while it's busy, so that Esc and the yes and no buttons can be used
+        TextInput {
+            id: search
+            x: 42
+            width: parent.width - 90
+            anchors.verticalCenter: parent.verticalCenter
+            focus: page.current
+            clip: true
+            readOnly: page.assistant.stage !== "ready" || page.assistant.asking !== null
+            maximumLength: 2000
+            color: "#ffffff"
+            selectionColor: "#66ffffff"
+            font.family: "Noto Sans"
+            font.pixelSize: 15
+            Keys.onPressed: event => {
+                const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter;
+                if (event.key === Qt.Key_Escape) {
+                    page.assistant.closed();
+                } else if (page.assistant.asking) {
+                    if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key))
+                        page.assistant.yes = !page.assistant.yes;
+                    else if (enter && !event.isAutoRepeat)
+                        page.assistant.reply(page.assistant.yes);
+                } else if (enter) {
+                    page.assistant.ask(text);
+                    text = "";
+                } else if (event.key === Qt.Key_N && event.modifiers & Qt.ControlModifier) {
+                    page.assistant.restart();
+                    text = "";
+                } else {
+                    return;
+                }
+                event.accepted = true;
+            }
+        }
+        Text { // stop, or start over
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            visible: page.assistant.busy || page.assistant.question !== ""
+            text: page.assistant.busy ? "\u{f04db}" : "\u{f0450}"
+            color: corner.containsMouse ? "#ffffff" : "#99ffffff"
+            font.family: "Symbols Nerd Font"
+            font.pixelSize: 18
+            MouseArea {
+                id: corner
+                anchors.fill: parent
+                anchors.margins: -8
+                hoverEnabled: true
+                onClicked: page.assistant.busy ? page.assistant.send({ do: "stop" }) : page.assistant.restart()
+            }
+        }
+    }
+
+    Flickable {
+        id: scroll
+        anchors.top: field.bottom
+        anchors.topMargin: 14
+        anchors.bottom: parent.bottom
+        x: 4
+        width: parent.width - 8
+        contentHeight: body.height
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        Column {
+            id: body
+            width: scroll.width
+            spacing: 12
+
+            // Before the first use
+            Label {
+                visible: page.assistant.stage === "setup"
+                width: parent.width
+                wrapMode: Text.Wrap
+                lineHeight: 1.15
+                text: "The assistant uses an AI model that runs entirely on this computer" + (page.assistant.need ? `. It's ${page.assistant.need} and installs by itself in the background.` : ".") + "\n\nIt looks at your screen only when you ask about it, and asks before it installs or removes anything."
+            }
+            Label {
+                visible: page.assistant.stage === "setup" && text !== ""
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: page.assistant.install === "installing" ? `Installing · ${Math.floor(page.assistant.progress * 100)}%` : page.assistant.installText
+                color: page.assistant.install === "problem" ? "#ff8fa3" : "#99ffffff"
+            }
+            Rectangle {
+                visible: page.assistant.stage === "setup" && ["installing", "waiting"].includes(page.assistant.install)
+                width: parent.width
+                height: 4
+                radius: 2
+                color: "#26ffffff"
+                Rectangle {
+                    width: parent.width * page.assistant.progress
+                    height: parent.height
+                    radius: 2
+                    color: "#ffffff"
+                }
+            }
+            Button {
+                visible: page.assistant.stage === "setup" && (["problem", ""].includes(page.assistant.install) || page.assistant.installText.includes("data limit"))
+                strong: true
+                text: page.assistant.install === "waiting" ? "Download anyway" : page.assistant.install === "problem" ? "Try again" : "Install"
+                onClicked: page.assistant.setup()
+            }
+
+            // Before the first question
+            Repeater {
+                model: page.assistant.stage === "ready" && !page.assistant.question && !page.assistant.busy && !page.assistant.answer ? page.assistant.examples : []
+                Label {
+                    required property string modelData
+                    text: modelData
+                    color: hint.containsMouse ? "#ffffff" : "#80ffffff"
+                    MouseArea {
+                        id: hint
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: page.assistant.ask(parent.modelData)
+                    }
+                }
+            }
+
+            Label {
+                visible: text !== ""
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: page.assistant.question
+                color: "#80ffffff"
+            }
+
+            Row { // what it has seen
+                visible: page.assistant.saw !== null
+                spacing: 12
+                Rectangle {
+                    visible: glimpse.source != ""
+                    width: glimpse.width + 2
+                    height: glimpse.height + 2
+                    color: "transparent"
+                    border.width: 1
+                    border.color: "#40ffffff"
+                    Image {
+                        id: glimpse
+                        x: 1
+                        y: 1
+                        height: 72
+                        width: Math.min(200, implicitHeight > 0 ? implicitWidth / implicitHeight * 72 : 0)
+                        fillMode: Image.PreserveAspectCrop
+                        source: page.assistant.saw?.picture ?? ""
+                    }
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, 290)
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                    text: page.assistant.saw?.text ?? ""
+                    color: "#80ffffff"
+                    font.pixelSize: 12
+                }
+            }
+
+            Label {
+                visible: text !== ""
+                width: parent.width
+                wrapMode: Text.Wrap
+                lineHeight: 1.15
+                text: page.assistant.answer
+                color: page.assistant.problem ? "#ff8fa3" : "#ffffff"
+            }
+
+            Column { // apps it has found
+                visible: page.assistant.found.length > 0
+                width: parent.width
+                spacing: 2
+                Repeater {
+                    model: page.assistant.found
+                    Rectangle {
+                        id: row
+                        required property var modelData
+                        width: body.width
+                        height: 46
+                        radius: 11
+                        color: pick.containsMouse ? "#24ffffff" : "transparent"
+                        Label {
+                            x: 10
+                            y: 5
+                            width: parent.width - 100
+                            elide: Text.ElideRight
+                            text: row.modelData.name
+                        }
+                        Label {
+                            x: 10
+                            y: 25
+                            width: parent.width - 100
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            text: row.modelData.summary
+                            color: "#80ffffff"
+                            font.pixelSize: 12
+                        }
+                        Label {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: row.modelData.installed ? "Installed" : pick.containsMouse ? "Show" : ""
+                            color: "#99ffffff"
+                            font.pixelSize: 12
+                        }
+                        MouseArea {
+                            id: pick
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                page.assistant.send({ do: "store", id: row.modelData.id });
+                                page.assistant.closed();
+                            }
+                        }
+                    }
+                }
+                Label {
+                    x: 10
+                    height: 30
+                    verticalAlignment: Text.AlignVCenter
+                    text: "Show more in Bazaar"
+                    color: more.containsMouse ? "#ffffff" : "#99ffffff"
+                    font.pixelSize: 13
+                    MouseArea {
+                        id: more
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            page.assistant.send({ do: "store", keywords: page.assistant.keywords });
+                            page.assistant.closed();
+                        }
+                    }
+                }
+            }
+
+            Column { // something that needs a yes
+                visible: page.assistant.asking !== null
+                width: parent.width
+                spacing: 12
+                Label {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.15
+                    text: page.assistant.asking?.text ?? ""
+                }
+                Row {
+                    spacing: 8
+                    Button {
+                        text: "Cancel"
+                        picked: !page.assistant.yes
+                        onClicked: page.assistant.reply(false)
+                    }
+                    Button {
+                        text: page.assistant.asking?.button ?? ""
+                        strong: true
+                        picked: page.assistant.yes
+                        onClicked: page.assistant.reply(true)
+                    }
+                }
+            }
+
+            Label {
+                visible: page.assistant.busy && page.assistant.status !== "" && !page.assistant.asking
+                text: `${page.assistant.status}…`
+                color: "#99ffffff"
+                SequentialAnimation on opacity {
+                    running: page.assistant.busy && page.assistant.open
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 0.45; duration: 900; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
+                }
+            }
+        }
+    }
+}

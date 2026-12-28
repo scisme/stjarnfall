@@ -213,6 +213,7 @@ hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
 hl.bind(mainMod .. " + V", function() toggle_floating() end)
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + Space", hl.dsp.exec_cmd(menu))
+hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell bar popup assistant"))
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("loginctl lock-session"))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell bar popup notifications"))
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen())
@@ -372,6 +373,8 @@ function own.opened(w)
     own.new[address] = true
     hl.timer(function() own.new[address] = nil end, { timeout = 10000, type = "oneshot" })
     own.check(w)
+    -- The assistant's language model makes room in the graphics memory for a game
+    if own.is_game(w) then hl.exec_cmd("systemctl --user --no-block stop stjarnfall-assistant.service") end
 end
 
 function own.closed(w)

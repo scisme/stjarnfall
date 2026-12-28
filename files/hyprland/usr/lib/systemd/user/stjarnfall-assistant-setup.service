@@ -1,0 +1,12 @@
+[Unit]
+Description=Install the Stjärnfall assistant's language model
+PartOf=graphical-session.target
+After=graphical-session.target stjarnfall-shell.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/share/stjarnfall/shell/assistant-setup
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=graphical-session.target

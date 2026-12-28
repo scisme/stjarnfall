@@ -1,0 +1,19 @@
+[Unit]
+Description=Stjärnfall assistant's language model
+# Started by the assistant panel when it's needed, and stopped when a game opens
+
+[Service]
+# Which model and program, written by assistant-setup
+EnvironmentFile=%h/.local/share/stjarnfall-assistant/chosen.env
+RuntimeDirectory=stjarnfall-assistant
+RuntimeDirectoryMode=0700
+# No network: the panel reaches it through a socket file that only this user can open.
+# After two minutes without questions it frees the graphics memory
+ExecStart=/usr/bin/podman run --rm --replace --name stjarnfall-assistant --pull=never --network=none \
+    --device=/dev/dri --security-opt=label=disable --security-opt=no-new-privileges --cap-drop=all \
+    --no-healthcheck --read-only --tmpfs=/tmp --env=XDG_CACHE_HOME=/tmp --env=HOME=/tmp \
+    --volume=%h/.local/share/stjarnfall-assistant:/models:ro --volume=%t/stjarnfall-assistant:/run/assistant \
+    ${IMAGE} --host /run/assistant/model.sock --model /models/${MODEL} --mmproj /models/${EYES} \
+    --offline --no-ui --ctx-size 16384 --parallel 1 --gpu-layers all --split-mode none --sleep-idle-seconds 120
+ExecStop=/usr/bin/podman stop --time 3 stjarnfall-assistant
+TimeoutStopSec=15

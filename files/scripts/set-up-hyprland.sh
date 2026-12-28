@@ -29,7 +29,7 @@ done
 systemctl enable --force greetd.service # --force replaces the link to KDE's login screen
 systemctl set-default graphical.target
 systemctl --global enable stjarnfall-shell.service hyprpaper.service hypridle.service \
-    hyprpolkitagent.service
+    hyprpolkitagent.service stjarnfall-assistant-setup.service
 
 # Steam's first-start message uses a KDE tool on this base image
 sed -i 's/kdialog --title=Steam --icon=steam --msgbox=/zenity --info --icon=steam --text=/' \

@@ -1,4 +1,4 @@
-// Stjärnfall desktop parts: the notch, the dock, the clipboard history and the workspaces
+// Stjärnfall desktop parts: the notch, the dock, the clipboard history, the assistant and the workspaces
 import QtQuick
 import Quickshell
 
@@ -15,6 +15,7 @@ ShellRoot {
     Bar {
         id: notch
         notifications: inbox
+        assistant: helper
         apps: appList
         onPopupChanged: if (popup) spaces.open = history.open = false // only one menu at a time
     }
@@ -36,5 +37,11 @@ ShellRoot {
             notch.popup = "";
             spaces.open = false;
         }
+    }
+    Assistant {
+        id: helper
+        apps: appList
+        open: notch.popup === "assistant"
+        onClosed: notch.popup = ""
     }
 }
