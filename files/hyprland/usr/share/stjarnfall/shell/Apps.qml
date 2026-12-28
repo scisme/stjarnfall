@@ -1,22 +1,26 @@
-// Which apps exist, which are open, and which are kept in the dock
+// Which apps exist, and which are open
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
 import Quickshell.Wayland
 
 Scope {
     id: root
 
-    property var pinned: ["org.mozilla.firefox", "thunar", "kitty", "com.discordapp.Discord", "md.obsidian.Obsidian", "steam", "net.lutris.Lutris"]
     property var recent: [] // windows, the last used one first
     property var starting: ({}) // apps that were clicked but have no window yet
 
     readonly property var windows: ToplevelManager.toplevels.values
     readonly property var all: DesktopEntries.applications.values.filter(a => !a.noDisplay)
         .sort((a, b) => a.name.localeCompare(b.name))
-    // Open apps that aren't kept in the dock, in the order they were opened
-    readonly property var others: [...new Set(windows.map(w => idOf(w.appId)))].filter(id => id && !pinned.includes(id))
+    // Open apps in the order they were opened, and then the ones that are starting
+    readonly property var running: [...new Set([...windows.map(w => idOf(w.appId)), ...Object.keys(starting)])].filter(id => id)
+
+    onWindowsChanged: { // an app with a window is no longer starting
+        const left = Object.keys(starting).filter(id => windowsOf(id).length === 0);
+        if (left.length < Object.keys(starting).length)
+            starting = left.reduce((all, id) => Object.assign(all, { [id]: true }), {});
+    }
 
     function idOf(appId) {
         if (!appId || DesktopEntries.applications.values.length === 0)
@@ -42,6 +46,23 @@ Scope {
         }
         return "file:///usr/share/icons/hicolor/scalable/places/stjarnfall-logo.svg"; // no icon of its own
     }
+    // Apps that match the text, or all of them without one. Names that begin with it come first
+    function found(text) {
+        const wanted = text.trim().toLowerCase();
+        if (!wanted)
+            return root.all;
+        const rank = app => {
+            const name = app.name.toLowerCase();
+            if (name.startsWith(wanted))
+                return 0;
+            if (name.split(/[\s-]+/).some(word => word.startsWith(wanted)))
+                return 1;
+            if (name.includes(wanted))
+                return 2;
+            return [app.genericName, app.comment, ...(app.keywords ?? [])].some(t => `${t ?? ""}`.toLowerCase().includes(wanted)) ? 3 : 9;
+        };
+        return root.all.map(app => [rank(app), app]).filter(p => p[0] < 9).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(p => p[1]);
+    }
     function windowsOf(id) {
         return root.windows.filter(w => root.idOf(w.appId) === id);
     }
@@ -55,6 +76,14 @@ Scope {
             root.starting = Object.assign({}, root.starting, { [id]: true });
             forget.restart();
         }
+    }
+    // Goes to its last used window, or opens it
+    function show(id) {
+        const mine = root.windowsOf(id);
+        if (mine.length > 0)
+            root.focus(root.recent.find(w => mine.includes(w)) ?? mine[0]);
+        else
+            root.launch(id);
     }
     // Like on a Mac: open the app, or go to its last used window. Clicking again steps through its windows
     function press(id) {
@@ -75,39 +104,6 @@ Scope {
             Hyprland.dispatch(`function() hl.config({ cursor = { no_warps = true } }) hl.dispatch(hl.dsp.focus({ window = "address:0x${address}" })) hl.config({ cursor = { no_warps = false } }) end`);
     }
 
-    function keep(id, yes) {
-        root.pinned = yes ? [...root.pinned.filter(p => p !== id), id] : root.pinned.filter(p => p !== id);
-        root.save();
-    }
-    function shift(id, by) {
-        const list = [...root.pinned];
-        const at = list.indexOf(id);
-        if (at < 0 || at + by < 0 || at + by >= list.length)
-            return;
-        list.splice(at, 1);
-        list.splice(at + by, 0, id);
-        root.pinned = list;
-        root.save();
-    }
-    function save() {
-        file.setText(JSON.stringify(root.pinned, null, 2) + "\n");
-    }
-
-    FileView {
-        id: file
-        path: `${Quickshell.env("HOME")}/.config/stjarnfall-dock/pinned.json`
-        blockLoading: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const list = JSON.parse(file.text());
-                if (Array.isArray(list))
-                    root.pinned = list.filter(id => typeof id === "string");
-            } catch (error) {
-                console.warn("dock: pinned.json is not readable, using the default apps");
-            }
-        }
-    }
     Timer {
         id: forget
         interval: 8000

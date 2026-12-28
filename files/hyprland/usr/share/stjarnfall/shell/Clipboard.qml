@@ -6,14 +6,14 @@ import Quickshell.Io
 
 Scope {
     id: root
-    required property var startMenu // knows which screen is in use
+    required property var bar // knows which screen is in use
     property bool open: false
     property var onScreen: null
     property var items: []
 
     function toggle() {
         if (!root.open) {
-            root.onScreen = root.startMenu.focusedScreen();
+            root.onScreen = root.bar.focusedScreen();
             search.text = "";
             list.currentIndex = 0;
             list.positionViewAtBeginning();
@@ -60,7 +60,7 @@ Scope {
 
         Rectangle {
             x: (parent.width - width) / 2
-            y: 8 - (1 - panel.slide) * (height + 8)
+            y: 36 - (1 - panel.slide) * (height + 36)
             width: 520
             height: 460
             radius: 22

@@ -23,14 +23,14 @@ dofile("/usr/share/stjarnfall/hardware.lua")
 -- Set programs that you use
 local terminal    = "kitty"
 local fileManager = "thunar"
-local menu        = "/usr/libexec/stjarnfall-shell start toggle"
+local menu        = "/usr/libexec/stjarnfall-shell bar popup main"
 
 
 -------------------
 ---- AUTOSTART ----
 -------------------
 
--- The bar, dock, wallpaper, notifications, idle lock and password prompts are user services
+-- The bar, dock, notifications, wallpaper, idle lock and password prompts are user services
 -- (see files/scripts/set-up-hyprland.sh). Only the clipboard history starts here.
 hl.on("hyprland.start", function()
     hl.exec_cmd("wl-paste --watch cliphist store")
@@ -214,7 +214,7 @@ hl.bind(mainMod .. " + V", function() toggle_floating() end)
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + Space", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("loginctl lock-session"))
-hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("swaync-client -t"))
+hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell bar popup notifications"))
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen())
 hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell bar popup power"))
 hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell clipboard toggle"))
@@ -318,10 +318,10 @@ hl.window_rule({
 ---- PANELS AND POPUPS ----
 ---------------------------
 
--- Blur behind the bar, dock, popups and notifications
+-- Blur behind the popups
 hl.layer_rule({
     name         = "blur-panels",
-    match        = { namespace = "^(stjarnfall-bar|dock|stjarnfall-popup|swaync-.*)$" },
+    match        = { namespace = "^stjarnfall-popup$" },
     blur         = true,
     ignore_alpha = 0.1,
 })
@@ -330,18 +330,6 @@ hl.layer_rule({
     name    = "popups-slide-themselves",
     match   = { namespace = "^stjarnfall-popup$" },
     no_anim = true,
-})
-hl.layer_rule({
-    name      = "notifications-slide-down",
-    match     = { namespace = "^swaync-.*$" },
-    animation = "slide top",
-})
-hl.layer_rule({
-    name         = "blur-overview",
-    match        = { namespace = "^quickshell:overview.*$" },
-    blur         = true,
-    ignore_alpha = 0.3,
-    no_anim      = true,
 })
 
 --------------------------------------
@@ -374,7 +362,7 @@ function own.check(w)
     if not (game or own.new[w.address]) then return end
     if not game and w.workspace.windows < 2 then return end -- already alone
     own.home[w.address] = w.workspace.id
-    -- Games share the workspace named "game", which the bar shows as a controller
+    -- Games share the workspace named "game"
     local target = game and "name:game" or "emptynm"
     hl.dispatch(hl.dsp.window.move({ workspace = target, window = "address:" .. w.address }))
 end
@@ -400,7 +388,7 @@ hl.on("window.open", function(w) own.opened(w) end)
 hl.on("window.fullscreen", function(w) own.check(w) end)
 hl.on("window.close", function(w) own.closed(w) end)
 
--- Ctrl+Left and Ctrl+Right step through the workspaces in use, in the same order as the dots, and stop at the ends
+-- Ctrl+Left and Ctrl+Right step through the workspaces in use, in the same order as in the dock, and stop at the ends
 function own.step(by)
     local now = hl.get_active_workspace()
     if not now then return end
@@ -429,7 +417,7 @@ hl.bind("CTRL + left",  function() own.step(-1) end)
 hl.bind("CTRL + right", function() own.step(1) end)
 
 -- Super+Tab works like Alt+Tab, but for workspaces: hold Super, tap Tab to pick one, let go to switch.
--- Super+W shows the overview and leaves it open, to click or drag windows in it
+-- Super+W opens the workspaces in the dock and leaves them open, to click or drag windows in it
 hl.bind("SUPER + Tab",         hl.dsp.global("quickshell:overviewNext"))
 hl.bind("SUPER + SHIFT + Tab", hl.dsp.global("quickshell:overviewPrevious"))
 for _, key in ipairs({ "Super_L", "Super_R" }) do

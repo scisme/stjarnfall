@@ -1,4 +1,4 @@
-// A see-through window over the whole screen, for a menu that slides out from under the bar or the dock.
+// A see-through window over the whole screen, for a menu that slides in from the top edge or out from under the dock.
 // A click outside the menu, or Esc, asks for it to be closed
 import QtQuick
 import Quickshell
@@ -8,7 +8,7 @@ PanelWindow {
     id: window
     property bool shown: false
     property bool fromTop: true
-    // 0 is tucked away under the bar or dock, 1 is fully out
+    // 0 is tucked away, 1 is fully out
     property real slide: shown && backingWindowVisible ? 1 : 0
     default property alias content: area.data
     signal dismissed
@@ -42,12 +42,11 @@ PanelWindow {
         acceptedButtons: Qt.AllButtons
         onPressed: window.dismissed()
     }
-    // Cut off at the edge of the bar or dock, so the menu seems to come out from under it
+    // Cut off at the edge of the dock, so a menu seems to come out from under it
     FocusScope {
         id: area
         anchors.fill: parent
-        anchors.topMargin: window.fromTop ? 34 : 0
-        anchors.bottomMargin: window.fromTop ? 0 : 68
+        anchors.bottomMargin: window.fromTop ? 0 : 48
         clip: true
         focus: true
         Keys.onEscapePressed: window.dismissed()

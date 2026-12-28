@@ -1,5 +1,5 @@
-// The top bar across the whole screen: the start menu and workspace dots on the left, the clock in the middle, and an arrow on the
-// right that the status icons slide out of
+// The notch at the top of the screen. It shows the clock, and grows when it's clicked: a search bar for apps,
+// the calendar, volume, Wi-Fi, notifications and power
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -9,16 +9,16 @@ import Quickshell.Wayland
 
 Scope {
     id: root
-    required property var startMenu // it also has the power actions
+    required property var apps
+    required property var notifications
 
-    property string popup: "" // "calendar", "volume", "wifi" or "power"
+    property string popup: "" // the open page: "main", "wifi", "notifications" or "power"
+    property string query: "" // what is typed in the search bar
+    property string confirming: "" // restart and shut down need a second click
+    onPopupChanged: confirming = ""
     property var popupScreen: null
-    property var workspaces: []
-    property var active: ({}) // the workspace shown on each screen
     property string network: "none" // "wifi", "wired" or "none"
     property int signal: 0
-    property bool unread: false
-    property bool quiet: false
 
     readonly property var sink: Pipewire.defaultAudioSink
     readonly property bool muted: sink?.audio?.muted ?? true
@@ -28,6 +28,17 @@ Scope {
     readonly property string networkIcon: network === "wired" ? "\u{f0200}" : network === "none" ? "\u{f092d}"
         : ["\u{f091f}", "\u{f0922}", "\u{f0925}", "\u{f0928}"][Math.min(3, Math.floor(signal / 25))]
 
+    readonly property var power: [
+        { name: "Lock", icon: "\u{f033e}", run: "loginctl lock-session" },
+        { name: "Sleep", icon: "\u{f04b2}", run: "systemctl suspend" },
+        { name: "Log out", icon: "\u{f0343}", ask: true, exit: true },
+        { name: "Restart", icon: "\u{f0709}", ask: true, run: "systemctl reboot" },
+        { name: "Shut down", icon: "\u{f0425}", ask: true, run: "systemctl poweroff" }
+    ]
+
+    function focusedScreen() {
+        return Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0];
+    }
     function run(command) { // Hyprland starts it, so it isn't tied to the bar
         Hyprland.dispatch(`hl.dsp.exec_cmd("${command}")`);
     }
@@ -38,6 +49,8 @@ Scope {
         root.sink.audio.volume = Math.max(0, Math.min(1, value));
     }
     function toggle(kind, screen) {
+        if (root.popup === "")
+            root.query = "";
         root.popupScreen = screen;
         root.popup = root.popup === kind ? "" : kind;
     }
@@ -48,37 +61,6 @@ Scope {
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
-    }
-
-    // Workspaces, read again whenever Hyprland reports a change
-    Process {
-        id: query
-        running: true
-        command: ["sh", "-c", "printf '['; hyprctl workspaces -j; printf ','; hyprctl monitors -j; printf ']'"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const [workspaces, monitors] = JSON.parse(text);
-                    root.active = monitors.reduce((all, m) => Object.assign(all, { [m.name]: m.activeWorkspace.name }), {});
-                    root.workspaces = workspaces.filter(w => !w.name.startsWith("special"))
-                        .sort((a, b) => (a.id >= 1 ? a.id : 1e6) - (b.id >= 1 ? b.id : 1e6));
-                } catch (error) {
-                    console.warn("bar: could not read the workspaces:", error);
-                }
-            }
-        }
-    }
-    Timer {
-        id: again
-        interval: 25
-        onTriggered: query.running ? restart() : query.running = true
-    }
-    Connections {
-        target: Hyprland
-        function onRawEvent(event) {
-            if (/workspace|window|monitor|focusedmon/.test(event.name) && !/title/.test(event.name))
-                again.restart();
-        }
     }
 
     // Network state, read again when NetworkManager reports a change, and now and then for the signal
@@ -113,43 +95,22 @@ Scope {
         onTriggered: networkQuery.running = true
     }
 
-    // Whether there are unread notifications
-    Process {
-        id: notifications
-        running: true
-        command: ["swaync-client", "-swb"]
-        stdout: SplitParser {
-            onRead: line => {
-                try {
-                    const state = JSON.parse(line).alt ?? "";
-                    root.quiet = state.startsWith("dnd");
-                    root.unread = state.endsWith("notification");
-                } catch (error) {}
-            }
-        }
-        onExited: retry.start()
-    }
-    Timer {
-        id: retry
-        interval: 3000
-        onTriggered: notifications.running = true
-    }
-
     IpcHandler {
         target: "bar"
         function popup(kind: string): void {
-            root.toggle(kind, root.startMenu.focusedScreen());
+            root.toggle(["wifi", "notifications", "power"].includes(kind) ? kind : "main", root.focusedScreen());
         }
-        function wifi(): string { // without network names
-            const s = wifi.state;
-            return JSON.stringify({ on: s.on, busy: s.busy, networks: s.networks.length, here: s.networks.filter(n => n.here).length, asking: wifi.asking !== null });
+        function search(text: string): void { // opens it with something typed in
+            if (root.popup !== "main")
+                root.toggle("main", root.focusedScreen());
+            root.query = text;
         }
         function volume(percent: int): void {
             root.setVolume(percent / 100);
         }
         function state(): string {
-            return JSON.stringify({ workspaces: root.workspaces.map(w => w.name), active: root.active, volume: Math.round(root.volume * 100),
-                muted: root.muted, network: root.network, signal: root.signal, unread: root.unread, quiet: root.quiet, outputs: root.outputs.map(o => root.outputName(o)) });
+            return JSON.stringify({ volume: Math.round(root.volume * 100),
+                muted: root.muted, network: root.network, signal: root.signal, outputs: root.outputs.map(o => root.outputName(o)) });
         }
     }
 
@@ -178,43 +139,6 @@ Scope {
         anchors.fill: parent
         hoverEnabled: true
     }
-    component StatusIcon: Rectangle {
-        id: status
-        property string icon
-        property bool lit: false // white, to get attention
-        property bool dim: false
-        property bool turned: false // upside down, for the arrow
-        signal pressed(var event)
-        signal scrolled(int steps)
-        width: 34
-        height: 26
-        radius: 10
-        anchors.verticalCenter: parent?.verticalCenter
-        color: lit ? "#ffffff" : area.containsMouse ? "#33ffffff" : "transparent"
-        Behavior on color {
-            ColorAnimation {
-                duration: 180
-            }
-        }
-        Glyph {
-            anchors.centerIn: parent
-            text: status.icon
-            rotation: status.turned ? 180 : 0
-            Behavior on rotation {
-                NumberAnimation {
-                    duration: 260
-                    easing.type: Easing.OutCubic
-                }
-            }
-            color: status.lit ? "#08080c" : area.containsMouse ? "#ffffff" : status.dim ? "#73ffffff" : "#bfffffff"
-        }
-        Hover {
-            id: area
-            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-            onClicked: event => status.pressed(event)
-            onWheel: event => status.scrolled(event.angleDelta.y > 0 ? 1 : -1)
-        }
-    }
 
     Variants {
         model: Quickshell.screens
@@ -222,272 +146,477 @@ Scope {
         PanelWindow {
             id: window
             required property var modelData
+            readonly property string wanted: root.popupScreen?.name === modelData.name ? root.popup : ""
+            property bool open: false
+            property bool growing: false // set before "open", so the animations start with the right speed
+            property string page: "main" // keeps showing the last page while it closes
+            onWantedChanged: {
+                if (wanted)
+                    page = wanted;
+                if (wanted === "main") {
+                    mainPage.reset();
+                    search.forceActiveFocus();
+                }
+                if (wanted === "notifications")
+                    root.notifications.read();
+                growing = wanted !== "";
+                open = growing;
+            }
+
             screen: modelData
             color: "transparent"
-            anchors {
-                top: true
-                left: true
-                right: true
-            }
-            implicitHeight: glass.height
-            exclusiveZone: strip.height
+            anchors.top: true
+            implicitWidth: 800 // room for the open notch and its shadow; only the notch itself takes clicks
+            implicitHeight: 640
+            exclusiveZone: 28
             WlrLayershell.namespace: "stjarnfall-bar"
-            WlrLayershell.layer: WlrLayer.Top
+            WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Top
+            WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             mask: Region {
-                item: strip
+                item: notch
             }
 
-            EdgeGlass {
-                id: glass
-                thickness: strip.height
-            }
+            Notch {
+                id: notch
+                readonly property Item view: window.page === "wifi" ? wifi : window.page === "power" ? powerPage : window.page === "notifications" ? messages : mainPage
+                readonly property int duration: window.growing ? 480 : 340
+                anchors.horizontalCenter: parent.horizontalCenter
 
-            Item {
-                id: strip
-                width: parent.width
-                height: 34
+                // How far it has opened, from 0 to 1. Everything that moves follows this
+                property real opened: window.open ? 1 : 0
+                Behavior on opened {
+                    NumberAnimation {
+                        duration: notch.duration
+                        easing.type: window.growing ? Easing.OutQuint : Easing.InOutCubic
+                    }
+                }
+                function mix(closed: real, open: real): real {
+                    return closed + (open - closed) * opened;
+                }
 
-                Rectangle {
-                    x: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 34
-                    height: 26
-                    radius: 10
-                    color: overStar.containsMouse || root.startMenu.open ? "#33ffffff" : "transparent"
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: 180
-                        }
-                    }
-                    Image {
-                        anchors.centerIn: parent
-                        width: 20
-                        height: 20
-                        sourceSize: Qt.size(64, 64)
-                        smooth: true
-                        mipmap: true
-                        source: "file:///usr/share/icons/hicolor/scalable/places/stjarnfall-logo.svg"
-                    }
-                    Hover {
-                        id: overStar
-                        onClicked: root.startMenu.toggle(window.screen)
+                // Closed: a little bigger under the mouse
+                property real hover: touch.containsMouse && !window.open ? 1 : 0
+                Behavior on hover {
+                    NumberAnimation {
+                        duration: 200
+                        easing.type: Easing.OutCubic
                     }
                 }
 
-                Row {
-                    id: dots
-                    x: 48
-                    height: parent.height
-
-                    Repeater {
-                        model: ScriptModel {
-                            values: root.workspaces.filter(w => w.monitor === window.screen.name).map(w => w.name)
-                        }
-
-                        Item { // a little wider than the dot, so it's easier to hit
-                            id: dot
-                            required property string modelData
-                            readonly property bool here: root.active[window.screen.name] === modelData
-                            readonly property bool game: modelData === "game"
-                            width: game ? 20 : (here ? 22 : 10)
-                            height: parent.height
-                            Behavior on width {
-                                NumberAnimation {
-                                    duration: 220
-                                    easing.type: Easing.OutCubic
-                                }
-                            }
-                            Rectangle {
-                                visible: !dot.game
-                                anchors.centerIn: parent
-                                width: parent.width - 4
-                                height: 6
-                                radius: 3
-                                color: dot.here ? "#bfffffff" : over.containsMouse ? "#ccffffff" : "#66ffffff"
-                            }
-                            Glyph {
-                                visible: dot.game
-                                anchors.centerIn: parent
-                                text: "\u{f0297}"
-                                font.pixelSize: 13
-                                color: dot.here || over.containsMouse ? "#ffffff" : "#99ffffff"
-                            }
-                            Hover {
-                                id: over
-                                onClicked: {
-                                    const id = root.workspaces.find(w => w.name === dot.modelData)?.id;
-                                    Hyprland.dispatch(`hl.dsp.focus({ workspace = "${id >= 1 ? id : `name:${dot.modelData}`}" })`);
-                                }
-                            }
-                        }
+                // Closed, with a new notification
+                readonly property bool telling: root.notifications.shown !== null && !window.open && window.modelData.name === root.focusedScreen().name
+                property real told: telling ? 1 : 0
+                Behavior on told {
+                    NumberAnimation {
+                        duration: notch.telling ? 420 : 300
+                        easing.type: notch.telling ? Easing.OutQuint : Easing.InOutCubic
+                    }
+                }
+                function mixTold(plain: real, message: real): real {
+                    return plain + (message - plain) * told;
+                }
+                // The bell sits beside the clock until the notifications have been looked at
+                property real belled: root.notifications.unread && !window.open ? 1 : 0
+                Behavior on belled {
+                    NumberAnimation {
+                        duration: 260
+                        easing.type: Easing.OutCubic
                     }
                 }
 
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: time.implicitWidth + 24
-                    height: 26
-                    radius: 10
-                    color: overTime.containsMouse ? "#33ffffff" : "transparent"
-                    Label {
-                        id: time
-                        anchors.centerIn: parent
-                        text: Qt.formatDateTime(clock.date, "HH:mm")
-                        font.bold: true
+                // Open: the size of the page
+                property real pageWidth: Math.max(view.width, 230) + 40
+                property real pageHeight: view.y + view.height + 20
+                Behavior on pageWidth {
+                    enabled: window.open
+                    NumberAnimation {
+                        duration: 480
+                        easing.type: Easing.OutQuint
                     }
-                    Hover {
-                        id: overTime
-                        onClicked: root.toggle("calendar", window.screen)
+                }
+                Behavior on pageHeight {
+                    enabled: window.open
+                    NumberAnimation {
+                        duration: 480
+                        easing.type: Easing.OutQuint
                     }
                 }
 
+                width: mix(mixTold(time.implicitWidth + 32 + 12 * hover + 22 * belled, message.width + 20), pageWidth)
+                height: mix(mixTold(28 + 3 * hover, message.y + message.height + 10), pageHeight)
+                corner: mix(mixTold(12, 24), 28)
+                flare: 8
+                Keys.onEscapePressed: root.popup = ""
+
+                MouseArea { // the whole notch opens it, and the clock closes it again
+                    id: touch
+                    width: window.open ? time.implicitWidth + 40 : parent.width
+                    height: window.open ? 34 : parent.height
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    hoverEnabled: true
+                    onClicked: root.toggle("main", window.modelData)
+                }
+                Label {
+                    id: time
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.horizontalCenterOffset: -11 * notch.belled
+                    y: notch.mix(notch.mixTold(-3 + 1.5 * notch.hover, 0), 4)
+                    height: 34
+                    text: Qt.formatDateTime(clock.date, "HH:mm")
+                    font.bold: true
+                }
+                Glyph { // unread notifications
+                    anchors.left: time.right
+                    anchors.leftMargin: 7
+                    y: time.y
+                    height: time.height
+                    text: "\u{f009a}"
+                    font.pixelSize: 14
+                    visible: opacity > 0
+                    opacity: notch.belled
+                    scale: 0.6 + 0.4 * notch.belled
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.leftMargin: -4
+                        anchors.rightMargin: -16
+                        enabled: root.notifications.unread && !window.open
+                        onClicked: root.toggle("notifications", window.modelData)
+                    }
+                }
+                NotificationCard { // a new one, which the notch grows to show
+                    id: message
+                    // Keeps showing it while the notch shrinks back
+                    property var latest: null
+                    readonly property var wanted: root.notifications.shown
+                    onWantedChanged: if (wanted) latest = wanted
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 32
+                    width: 400
+                    height: implicitHeight
+                    item: latest
+                    notifications: root.notifications
+                    visible: opacity > 0
+                    enabled: notch.telling
+                    opacity: Math.max(0, notch.told * 2 - 1) * (1 - notch.opened)
+                    onHoveredChanged: if (notch.telling || !hovered) root.notifications.hold = hovered
+                }
+                // Everything that shows when it's open. It keeps its size, and the notch opens up around it
                 Item {
-                    id: tray
-                    property bool open: false
-                    readonly property bool inUse: overTray.hovered || (root.popup !== "" && root.popup !== "calendar")
-                    anchors.right: parent.right
-                    anchors.rightMargin: 8
-                    width: drawer.width + arrow.width
+                    id: inner
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(notch.view.width, 230) + 40
                     height: parent.height
-
-                    HoverHandler {
-                        id: overTray
-                    }
-                    Timer { // slides back in a while after the mouse has left
-                        running: tray.open && !tray.inUse
-                        interval: 1500
-                        onTriggered: tray.open = false
-                    }
-
-                    Item {
-                        id: drawer
-                        anchors.right: arrow.left
-                        width: tray.open ? icons.width + 2 : 0
-                        height: parent.height
-                        clip: true
-                        Behavior on width {
+                    visible: opacity > 0
+                    enabled: window.open
+                    opacity: window.open ? 1 : 0
+                    Behavior on opacity {
+                        SequentialAnimation {
+                            PauseAnimation {
+                                duration: window.growing ? 90 : 0
+                            }
                             NumberAnimation {
-                                duration: 260
+                                duration: window.growing ? 260 : 130
                                 easing.type: Easing.OutCubic
                             }
                         }
+                    }
 
-                        Row {
-                            id: icons
+                    Item { // the row next to the clock
+                        width: parent.width
+                        height: 34
+                        y: 4
+
+                        Rectangle { // back to the first page
+                            visible: window.page !== "main"
+                            x: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 32
+                            height: 28
+                            radius: 10
+                            color: overBack.containsMouse ? "#33ffffff" : "transparent"
+                            Glyph {
+                                anchors.centerIn: parent
+                                text: "\u{f0141}"
+                                font.pixelSize: 20
+                            }
+                            Hover {
+                                id: overBack
+                                onClicked: root.popup = "main"
+                            }
+                        }
+                        Label {
+                            visible: window.page === "main"
+                            anchors.right: parent.right
+                            anchors.rightMargin: 24
                             height: parent.height
-                            spacing: 2
-                            opacity: tray.open ? 1 : 0
-                            Behavior on opacity {
-                                NumberAnimation {
-                                    duration: 200
-                                }
-                            }
-
-                            StatusIcon {
-                                icon: root.volumeIcon
-                                dim: root.muted
-                                onPressed: event => {
-                                    if (event.button === Qt.RightButton && root.sink?.audio)
-                                        root.sink.audio.muted = !root.sink.audio.muted;
-                                    else if (event.button === Qt.MiddleButton)
-                                        root.run("pavucontrol");
-                                    else
-                                        root.toggle("volume", window.screen);
-                                }
-                                onScrolled: steps => root.setVolume(root.volume + steps * 0.05)
-                            }
-                            StatusIcon {
-                                icon: root.networkIcon
-                                dim: root.network === "none"
-                                onPressed: event => event.button === Qt.MiddleButton ? root.run("nm-connection-editor") : root.toggle("wifi", window.screen)
-                            }
-                            StatusIcon {
-                                icon: root.quiet ? "\u{f009b}" : "\u{f009a}"
-                                lit: root.unread
-                                onPressed: event => root.run(event.button === Qt.RightButton ? "swaync-client -d -sw" : "swaync-client -t -sw")
-                            }
-                            StatusIcon {
-                                icon: "\u{f0425}"
-                                onPressed: root.toggle("power", window.screen)
-                            }
+                            text: clock.date.toLocaleDateString(Qt.locale("en_GB"), "dddd d MMMM")
+                            color: "#99ffffff"
+                            font.pixelSize: 13
                         }
                     }
 
-                    StatusIcon {
-                        id: arrow
-                        anchors.right: parent.right
-                        icon: "\u{f0141}"
-                        turned: tray.open
-                        onPressed: tray.open = !tray.open
-                        onScrolled: steps => root.setVolume(root.volume + steps * 0.05)
+                    NotchPage {
+                        id: mainPage
+                        current: window.page === "main"
+                        width: 638
+                        height: 54 + (searching ? Math.min(3.5, Math.max(1, Math.ceil(grid.count / grid.columns))) * grid.cellHeight : Math.max(month.height, side.height))
+                        property bool browsing: false // showing all apps
+                        readonly property bool searching: browsing || search.text.trim() !== ""
 
-                        Rectangle { // unread notifications, while their icon is hidden
-                            x: parent.width - 11
-                            y: 5
-                            width: 6
-                            height: 6
-                            radius: 3
-                            color: "#ffffff"
-                            opacity: root.unread && !tray.open ? 1 : 0
-                            Behavior on opacity {
-                                NumberAnimation {
-                                    duration: 200
+                        function start(app) {
+                            if (!app)
+                                return;
+                            root.popup = "";
+                            root.apps.launch(app.id);
+                        }
+                        function reset() {
+                            browsing = false;
+                            grid.currentIndex = 0;
+                            grid.positionViewAtBeginning();
+                        }
+                        Connections {
+                            target: root
+                            function onQueryChanged() {
+                                if (search.text !== root.query)
+                                    search.text = root.query;
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 42
+                            radius: 14
+                            color: "#1affffff"
+                            Glyph {
+                                x: 14
+                                height: parent.height
+                                text: "\u{f0349}"
+                                color: "#99ffffff"
+                            }
+                            Label {
+                                x: 42
+                                height: parent.height
+                                visible: search.text === ""
+                                text: "Search apps"
+                                color: "#66ffffff"
+                                font.pixelSize: 15
+                            }
+                            TextInput {
+                                id: search
+                                x: 42
+                                width: parent.width - 96
+                                height: parent.height
+                                verticalAlignment: TextInput.AlignVCenter
+                                clip: true
+                                color: "#ffffff"
+                                selectionColor: "#66ffffff"
+                                font.family: "Noto Sans"
+                                font.pixelSize: 15
+                                onTextChanged: {
+                                    root.query = text;
+                                    mainPage.reset();
+                                }
+                                Keys.onPressed: event => {
+                                    const moves = { [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -grid.columns, [Qt.Key_Down]: grid.columns, [Qt.Key_Tab]: 1, [Qt.Key_Backtab]: -1 };
+                                    const by = event.modifiers === Qt.NoModifier || event.key === Qt.Key_Backtab ? moves[event.key] : undefined;
+                                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                        if (mainPage.searching)
+                                            mainPage.start(grid.model[grid.currentIndex]);
+                                    } else if (by !== undefined && mainPage.searching) {
+                                        grid.currentIndex = Math.max(0, Math.min(grid.count - 1, grid.currentIndex + by));
+                                    } else if (event.key === Qt.Key_Down) {
+                                        mainPage.browsing = true;
+                                    } else {
+                                        return;
+                                    }
+                                    event.accepted = true;
+                                }
+                            }
+                            Rectangle { // all apps, or back to the calendar
+                                anchors.right: parent.right
+                                anchors.rightMargin: 5
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 36
+                                height: 32
+                                radius: 11
+                                color: overAll.containsMouse ? "#33ffffff" : "transparent"
+                                Glyph {
+                                    anchors.centerIn: parent
+                                    text: mainPage.searching ? "\u{f0156}" : "\u{f003b}"
+                                    color: "#bfffffff"
+                                }
+                                Hover {
+                                    id: overAll
+                                    onClicked: {
+                                        const showAll = !mainPage.searching;
+                                        search.text = "";
+                                        mainPage.reset();
+                                        mainPage.browsing = showAll;
+                                    }
                                 }
                             }
                         }
+
+                        GridView {
+                            id: grid
+                            readonly property int columns: 6
+                            y: 54
+                            width: parent.width
+                            height: parent.height - y
+                            cellWidth: Math.floor(width / columns)
+                            cellHeight: 100
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            visible: mainPage.searching
+                            model: mainPage.searching ? root.apps.found(search.text) : []
+
+                            delegate: Item {
+                                id: tile
+                                required property var modelData
+                                required property int index
+                                width: grid.cellWidth
+                                height: grid.cellHeight
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: 3
+                                    radius: 14
+                                    color: overTile.containsMouse ? "#29ffffff" : tile.GridView.isCurrentItem ? "#33ffffff" : "transparent"
+                                    Image {
+                                        id: picture
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        y: 9
+                                        width: 42
+                                        height: 42
+                                        sourceSize: Qt.size(84, 84)
+                                        asynchronous: true
+                                        fillMode: Image.PreserveAspectFit
+                                        source: root.apps.icon(tile.modelData.id)
+                                    }
+                                    Label {
+                                        anchors.top: picture.bottom
+                                        anchors.topMargin: 5
+                                        x: 4
+                                        width: parent.width - 8
+                                        horizontalAlignment: Text.AlignHCenter
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                        elide: Text.ElideRight
+                                        text: tile.modelData.name
+                                        font.pixelSize: 12
+                                        lineHeight: 0.9
+                                    }
+                                    Hover {
+                                        id: overTile
+                                        onClicked: mainPage.start(tile.modelData)
+                                    }
+                                }
+                            }
+                        }
+                        Label {
+                            y: 54
+                            width: parent.width
+                            height: grid.cellHeight
+                            horizontalAlignment: Text.AlignHCenter
+                            visible: mainPage.searching && grid.count === 0
+                            text: "Nothing found"
+                            color: "#80ffffff"
+                        }
+
+                        Loader {
+                            id: month
+                            y: 54
+                            visible: !mainPage.searching
+                            active: inner.visible
+                            sourceComponent: calendar
+                            height: 276
+                        }
+                        Column {
+                            id: side
+                            y: 54
+                            visible: !mainPage.searching
+                            anchors.right: parent.right
+                            width: 320
+                            spacing: 14
+                            Row {
+                                spacing: 10
+                                NotchButton {
+                                    icon: root.networkIcon
+                                    name: root.network === "wired" ? "Wired" : "Wi-Fi"
+                                    onPressed: root.popup = "wifi"
+                                }
+                                NotchButton {
+                                    icon: root.notifications.silent ? "\u{f009b}" : "\u{f009a}"
+                                    name: root.notifications.silent ? "Silent" : "Notifications"
+                                    lit: root.notifications.unread
+                                    onPressed: event => {
+                                        if (event.button === Qt.RightButton)
+                                            root.notifications.silent = !root.notifications.silent;
+                                        else
+                                            root.popup = "notifications";
+                                    }
+                                }
+                                NotchButton {
+                                    icon: "\u{f0425}"
+                                    name: "Power"
+                                    onPressed: root.popup = "power"
+                                }
+                            }
+                            Loader {
+                                active: inner.visible
+                                sourceComponent: volumeView
+                            }
+                        }
+                    }
+                    NotchPage {
+                        id: powerPage
+                        current: window.page === "power"
+                        width: 190
+                        height: 190
+                        focus: current
+                        Loader {
+                            active: inner.visible && powerPage.current
+                            focus: true
+                            sourceComponent: powerView
+                        }
+                    }
+                    NotificationList {
+                        id: messages
+                        current: window.page === "notifications"
+                        notifications: root.notifications
+                        now: clock.date
+                        onDone: root.popup = ""
+                    }
+                    Wifi {
+                        id: wifi
+                        x: (inner.width - width) / 2
+                        y: 50
+                        visible: window.page === "wifi"
+                        shown: window.open && root.popup === "wifi"
+                        onDone: root.popup = ""
                     }
                 }
             }
         }
     }
 
-    // The popups, which slide down from under the bar
-    SlidePanel {
-        id: overlay
-        property string confirming: ""
+    // A click anywhere else closes the notch
+    PanelWindow {
+        visible: root.popup !== ""
         screen: root.popupScreen ?? Quickshell.screens[0]
-        shown: root.popup !== ""
-        onDismissed: root.popup = ""
-        onVisibleChanged: confirming = ""
-
-        // Keeps showing the last popup while it slides away
-        property string kind: ""
-        readonly property string wanted: root.popup
-        onWantedChanged: if (wanted) kind = wanted
-
-        Rectangle {
-            // The calendar opens under the clock, the others under their icons
-            x: overlay.kind === "calendar" ? (parent.width - width) / 2 : parent.width - width - 10
-            y: 8 - (1 - overlay.slide) * (height + 8)
-            width: view.width + 28
-            height: view.height + 28
-            radius: 20
-            color: "#8c08080c"
-            border.width: 1
-            border.color: "#33ffffff"
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.AllButtons
-            }
-            Item {
-                id: view
-                readonly property Item now: overlay.kind === "wifi" ? wifi : content
-                x: 14
-                y: 14
-                width: now.width
-                height: now.height
-                Loader {
-                    id: content
-                    focus: true
-                    sourceComponent: ({ calendar: calendar, volume: volumeView, power: powerView })[overlay.kind] ?? null
-                }
-                Wifi {
-                    id: wifi
-                    visible: overlay.kind === "wifi"
-                    shown: root.popup === "wifi"
-                    onDone: root.popup = ""
-                }
-            }
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+        WlrLayershell.namespace: "stjarnfall-outside"
+        WlrLayershell.layer: WlrLayer.Top
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onPressed: root.popup = ""
         }
     }
 
@@ -688,8 +817,8 @@ Scope {
             id: powerList
             property int current: -1 // picked with the arrow keys
             function choose(it) {
-                if (it.ask && overlay.confirming !== it.name) {
-                    overlay.confirming = it.name;
+                if (it.ask && root.confirming !== it.name) {
+                    root.confirming = it.name;
                     return;
                 }
                 root.popup = "";
@@ -699,16 +828,16 @@ Scope {
                     root.run(it.run);
             }
             function move(steps) {
-                const count = root.startMenu.power.length;
-                overlay.confirming = "";
+                const count = root.power.length;
+                root.confirming = "";
                 current = current < 0 ? (steps > 0 ? 0 : count - 1) : (current + steps + count) % count;
             }
             focus: true
             Keys.onUpPressed: move(-1)
             Keys.onDownPressed: move(1)
-            Keys.onReturnPressed: if (current >= 0) choose(root.startMenu.power[current])
-            Keys.onEnterPressed: if (current >= 0) choose(root.startMenu.power[current])
-            Connections { // the same menu can open again before it has slid away
+            Keys.onReturnPressed: if (current >= 0) choose(root.power[current])
+            Keys.onEnterPressed: if (current >= 0) choose(root.power[current])
+            Connections { // the same menu can open again before it has closed
                 target: root
                 function onPopupChanged() {
                     powerList.current = -1;
@@ -716,12 +845,12 @@ Scope {
             }
 
             Repeater {
-                model: root.startMenu.power
+                model: root.power
                 Rectangle {
                     id: action
                     required property var modelData
                     required property int index
-                    readonly property bool sure: overlay.confirming === modelData.name
+                    readonly property bool sure: root.confirming === modelData.name
                     width: 190
                     height: 38
                     radius: 11
