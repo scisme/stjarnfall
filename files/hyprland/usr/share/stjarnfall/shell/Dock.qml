@@ -1,4 +1,4 @@
-// The dock: one icon per app, with a dot under the ones that are open
+// The dock, a strip across the bottom of the screen: one icon per app, with a dot under the ones that are open
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -49,11 +49,19 @@ Scope {
                 right: true
             }
             implicitHeight: 150 // room above the dock for names and larger icons
-            exclusiveZone: 68
+            exclusiveZone: panel.height
             WlrLayershell.namespace: "dock"
             WlrLayershell.layer: WlrLayer.Top
             mask: Region {
-                item: hit
+                item: panel
+                Region {
+                    item: hit
+                }
+            }
+
+            EdgeGlass {
+                atBottom: true
+                thickness: panel.height
             }
 
             // Where each icon sits when nothing is enlarged, so the icons don't chase the mouse
@@ -66,33 +74,28 @@ Scope {
             }
 
             Item {
+                id: panel
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 58
+            }
+
+            Item { // contains the icons, otherwise they would hide the mouse from the hover handler
                 id: hit
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                width: panel.width
-                height: 68 + (hover.hovered ? 16 : 0)
+                width: row.width + 14
+                height: panel.height + (hover.hovered ? 16 : 0)
 
                 HoverHandler {
                     id: hover
                 }
-            }
-
-            Rectangle {
-                id: panel
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 8
-                width: row.width + 14
-                height: 60
-                radius: 20
-                color: "#6608080c"
-                border.width: 1
-                border.color: "#33ffffff"
 
                 Row {
                     id: row
-                    x: 7
-                    height: parent.height
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    height: panel.height
 
                     Repeater {
                         model: ScriptModel {

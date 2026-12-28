@@ -46,8 +46,8 @@ PanelWindow {
     FocusScope {
         id: area
         anchors.fill: parent
-        anchors.topMargin: window.fromTop ? 46 : 0
-        anchors.bottomMargin: window.fromTop ? 0 : 68
+        anchors.topMargin: window.fromTop ? 34 : 0
+        anchors.bottomMargin: window.fromTop ? 0 : 58
         clip: true
         focus: true
         Keys.onEscapePressed: window.dismissed()

@@ -91,8 +91,8 @@ hl.config({
 
         blur = {
             enabled   = true,
-            size      = 10,
-            passes    = 4,
+            size      = 5,
+            passes    = 3,
             vibrancy  = 0.3,
             popups    = true,
         },
@@ -458,13 +458,26 @@ function toggle_floating()
     end
 end
 
--- Title bars on windows, from the hyprbars plugin (see files/scripts/build-title-bars.sh)
-local titleBars = "/usr/lib64/hyprland/plugins/hyprbars.so"
-local file = io.open(titleBars, "rb")
-if file then
-    file:close()
-    hl.plugin.load(titleBars)
+-- Plugins, from files/scripts/build-hyprland-plugins.sh. The image may lack one that doesn't fit this Hyprland
+for _, name in ipairs({ "hyprbars", "confined-floats" }) do
+    local plugin = "/usr/lib64/hyprland/plugins/" .. name .. ".so"
+    local file = io.open(plugin, "rb")
+    if file then
+        file:close()
+        hl.plugin.load(plugin)
+    end
 end
+
+-- Floating windows can't be dragged off the screen or under the bar and dock. Not for games
+if hl.plugin.confined_floats then
+    hl.window_rule({
+        name  = "keep-floating-windows-on-screen",
+        match = { class = "negative:^(steam_app_.*|gamescope|.*\\.exe)$" },
+        ["confined-floats:confine"] = true,
+    })
+end
+
+-- Title bars on windows
 if hl.plugin.hyprbars then
     hl.config({
         plugin = {

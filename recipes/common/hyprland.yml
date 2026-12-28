@@ -23,6 +23,7 @@ modules:
         - hypridle # locks and turns the screen off when idle
         - hyprpaper # wallpaper
         - hyprpolkitagent # admin password prompts
+        - binutils # the confined-floats plugin needs its "nm"
         # Login screen
         - greetd
         - greetd-selinux
@@ -64,9 +65,9 @@ modules:
       - source: hyprland
         destination: /
 
-  # Title bars, built in the stage in recipe.yml
+  # Hyprland plugins, built in the stage in recipe.yml
   - type: copy
-    from: title-bars
+    from: hyprland-plugins
     src: /out/
     dest: /
 

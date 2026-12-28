@@ -21,7 +21,7 @@ Scope {
     property int steps: 0 // presses of Tab that came before the overview was ready
 
     readonly property real cardScale: 0.1
-    readonly property int underDots: 16 // height of the workspace dots at the top edge
+    readonly property int underBar: 34 // height of the top bar
 
     // How Hyprland wants a workspace to be named: a number, or "name:game"
     function key(ws) {
@@ -211,7 +211,7 @@ Scope {
             required property var modelData
             readonly property var monitor: shell.monitors.find(m => m.name === modelData.name) ?? null
             readonly property bool active: shell.open && (monitor?.focused ?? false)
-            // 0 is tucked away under the workspace dots, 1 is fully out
+            // 0 is tucked away under the top bar, 1 is fully out
             property real slide: active && backingWindowVisible ? 1 : 0
 
             Behavior on slide {
@@ -241,11 +241,11 @@ Scope {
                 onPressed: shell.open = false
             }
 
-            // Cut off at the bottom edge of the dots, so the panel slides out from under them
+            // Cut off at the bottom edge of the bar, so the panel slides out from under it
             Item {
                 id: area
                 anchors.fill: parent
-                anchors.topMargin: shell.underDots
+                anchors.topMargin: shell.underBar
                 clip: true
                 focus: window.active
 
@@ -272,8 +272,8 @@ Scope {
 
                 Rectangle {
                     id: panel
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 6 - (1 - window.slide) * (height + 6)
+                    x: 10 // under the workspace dots
+                    y: 8 - (1 - window.slide) * (height + 8)
                     width: row.width + 16
                     height: row.height + 16
                     radius: 18

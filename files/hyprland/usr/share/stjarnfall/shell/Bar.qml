@@ -1,4 +1,4 @@
-// The top bar: workspace dots in the middle, status icons and the clock on the right
+// The top bar across the whole screen: workspace dots on the left, the clock in the middle, status icons on the right
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -184,9 +184,9 @@ Scope {
         property bool dim: false
         signal pressed(var event)
         signal scrolled(int steps)
-        width: 38
-        height: 28
-        radius: 11
+        width: 34
+        height: 26
+        radius: 10
         anchors.verticalCenter: parent?.verticalCenter
         color: lit ? "#ffffff" : area.containsMouse ? "#33ffffff" : "transparent"
         Behavior on color {
@@ -220,36 +220,27 @@ Scope {
                 left: true
                 right: true
             }
-            implicitHeight: 46
-            exclusiveZone: 46
+            implicitHeight: glass.height
+            exclusiveZone: strip.height
             WlrLayershell.namespace: "stjarnfall-bar"
             WlrLayershell.layer: WlrLayer.Top
             mask: Region {
-                item: tab
-                Region {
-                    item: pill
-                }
+                item: strip
             }
 
-            // Workspace dots, attached to the top edge. It starts above the edge to hide its upper corners
+            EdgeGlass {
+                id: glass
+                thickness: strip.height
+            }
+
             Item {
-                id: tab
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: dots.width + 12
-                height: 16
-                clip: true
-                Rectangle {
-                    y: -12
-                    width: parent.width
-                    height: parent.height + 12
-                    radius: 9
-                    color: "#2e08080c"
-                    border.width: 1
-                    border.color: "#1affffff"
-                }
+                id: strip
+                width: parent.width
+                height: 34
+
                 Row {
                     id: dots
-                    x: 6
+                    x: 12
                     height: parent.height
 
                     Repeater {
@@ -273,7 +264,6 @@ Scope {
                             Rectangle {
                                 visible: !dot.game
                                 anchors.centerIn: parent
-                                anchors.verticalCenterOffset: -1
                                 width: parent.width - 4
                                 height: 6
                                 radius: 3
@@ -282,7 +272,6 @@ Scope {
                             Glyph {
                                 visible: dot.game
                                 anchors.centerIn: parent
-                                anchors.verticalCenterOffset: -1
                                 text: "\u{f0297}"
                                 font.pixelSize: 13
                                 color: dot.here || over.containsMouse ? "#ffffff" : "#99ffffff"
@@ -297,23 +286,28 @@ Scope {
                         }
                     }
                 }
-            }
 
-            Rectangle {
-                id: pill
-                anchors.right: parent.right
-                anchors.rightMargin: 10
-                y: 8
-                width: icons.width + 10
-                height: 38
-                radius: 16
-                color: "#6608080c"
-                border.width: 1
-                border.color: "#33ffffff"
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: time.implicitWidth + 24
+                    height: 26
+                    radius: 10
+                    color: overTime.containsMouse ? "#33ffffff" : "transparent"
+                    Label {
+                        id: time
+                        anchors.centerIn: parent
+                        text: Qt.formatDateTime(clock.date, "HH:mm")
+                        font.bold: true
+                    }
+                    Hover {
+                        id: overTime
+                        onClicked: root.toggle("calendar", window.screen)
+                    }
+                }
 
                 Row {
-                    id: icons
-                    x: 5
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
                     height: parent.height
                     spacing: 2
 
@@ -344,23 +338,6 @@ Scope {
                         icon: "\u{f0425}"
                         onPressed: root.toggle("power", window.screen)
                     }
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: time.implicitWidth + 22
-                        height: 28
-                        radius: 11
-                        color: overTime.containsMouse ? "#33ffffff" : "transparent"
-                        Label {
-                            id: time
-                            anchors.centerIn: parent
-                            text: Qt.formatDateTime(clock.date, "HH:mm")
-                            font.bold: true
-                        }
-                        Hover {
-                            id: overTime
-                            onClicked: root.toggle("calendar", window.screen)
-                        }
-                    }
                 }
             }
         }
@@ -381,8 +358,8 @@ Scope {
         onWantedChanged: if (wanted) kind = wanted
 
         Rectangle {
-            anchors.right: parent.right
-            anchors.rightMargin: 10
+            // The calendar opens under the clock, the others under their icons
+            x: overlay.kind === "calendar" ? (parent.width - width) / 2 : parent.width - width - 10
             y: 8 - (1 - overlay.slide) * (height + 8)
             width: view.width + 28
             height: view.height + 28

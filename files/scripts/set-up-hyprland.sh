@@ -23,12 +23,14 @@ sed -i -E 's/("control-center-margin-(top|bottom)": )0/\18/; s/("control-center-
     /etc/xdg/swaync/config.json
 python3 -m json.tool /etc/xdg/swaync/config.json > /dev/null
 
-# The title bars only work with the exact Hyprland they were built for
+# Plugins only work with the exact Hyprland they were built for
 plugins=/usr/lib64/hyprland/plugins
-if [ "$(cat "$plugins/hyprbars.built-for" 2>/dev/null)" != "$(rpm -q --qf '%{VERSION}-%{RELEASE}' hyprland)" ]; then
-    echo "::warning::The title bars (hyprbars) don't fit this Hyprland, so this image has none"
-    rm -f "$plugins/hyprbars.so"
-fi
+for plugin in hyprbars confined-floats; do
+    if [ "$(cat "$plugins/$plugin.built-for" 2>/dev/null)" != "$(rpm -q --qf '%{VERSION}-%{RELEASE}' hyprland)" ]; then
+        echo "::warning::The plugin $plugin doesn't fit this Hyprland, so this image doesn't have it"
+        rm -f "$plugins/$plugin.so"
+    fi
+done
 
 systemctl enable --force greetd.service # --force replaces the link to KDE's login screen
 systemctl set-default graphical.target
