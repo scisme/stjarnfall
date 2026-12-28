@@ -121,9 +121,8 @@ Scope {
         else
             root.launch(id);
     }
-    // Like on a Mac: open the app, or go to its last used window. Clicking again steps through its windows
-    function press(id) {
-        const mine = root.windowsOf(id);
+    // Like on a Mac: open the app, or go to its last used window. Clicking again steps through its windows, or some of them
+    function press(id, mine = root.windowsOf(id)) {
         if (mine.length === 0) {
             root.launch(id);
             return;

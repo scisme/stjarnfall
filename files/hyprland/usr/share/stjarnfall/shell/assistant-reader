@@ -1,0 +1,205 @@
+#!/usr/bin/python3
+"""Reads one window through the interface that screen readers use, and presses one thing in it.
+
+assistant-helper starts it for every reading, so a hanging app can't block the assistant and nothing is kept.
+Password fields are never read, and neither is anything that belongs to a password manager.
+
+assistant-reader read   {"title", "secret"}                          -> {"complete", "text", "things"} or {}
+assistant-reader spot   {"title", "secret", "thing"}                 -> {"box"} within the window, or {}
+assistant-reader press  {"title", "secret", "thing"}                 -> {"done"}
+"""
+import json
+import re
+import sys
+import time
+
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi, GLib  # noqa: E402
+
+LONGEST = 6000  # characters, so that it fits in the model's memory together with the conversation
+FIELDS = ("entry", "text", "spin button", "combo box", "search box", "editable text")
+PRESSED = ("button", "push button", "toggle button", "link", "check box", "radio button", "menu item", "check menu item", "radio menu item",
+           "page tab", "switch", "combo box")
+WORDS = {"push button": "button", "entry": "field", "text": "field", "search box": "field", "editable text": "field", "page tab": "tab",
+         "spin button": "number field", "check menu item": "menu item", "radio menu item": "menu item", "toggle button": "button"}
+SWITCHES = ("check box", "radio button", "switch", "toggle button", "check menu item", "radio menu item")
+CELLS = ("table cell", "list item", "icon", "tree item", "canvas", "drawing area")
+State = Atspi.StateType
+
+
+def safe(function, *arguments, other=None):
+    try:
+        return function(*arguments)
+    except GLib.Error:
+        return other
+
+
+def flat(text):
+    return " ".join((text or "").split())
+
+
+class Window:
+    def __init__(self, title, secret):
+        self.secret = re.compile(secret, re.I)
+        self.lines, self.things, self.count, self.unnamed, self.cells = [], [], 0, 0, 0
+        self.password = False  # whether the cursor is in a password field
+        self.end = time.monotonic() + 3
+        self.frame = self.find(title)
+
+    @staticmethod
+    def find(title):
+        desktop, found = Atspi.get_desktop(0), []
+        for app in children(desktop):
+            found += [frame for frame in children(app) if safe(frame.get_name) == title]
+        if len(found) > 1:  # never guess between windows with the same title
+            found = [frame for frame in found if State.ACTIVE in states(frame)]
+        return found[0] if len(found) == 1 else None
+
+    def label(self, node, depth=0):
+        """What the user sees on it. An app may tell screen readers something else, so then both."""
+        name, seen = flat(safe(node.get_name)), flat(self.text(node, depth))
+        if seen and name and seen.lower() != name.lower():
+            return ("%s (hidden label: %s)" % (seen[:120], name[:80])) if depth == 0 else seen
+        return (seen or name)[:300]
+
+    def text(self, node, depth=0):
+        if depth > 4 or safe(node.get_role_name) == "password text":
+            return ""
+        part = safe(node.get_text_iface)
+        text = safe(Atspi.Text.get_text, part, 0, min(safe(Atspi.Text.get_character_count, part, other=0), 4000), other="") if part else ""
+        if "\ufffc" not in text:
+            return text or (" ".join(self.text(c, depth + 1) for c in children(node)[:20]) if depth else "")
+        inside = iter(children(node))
+
+        def part_of(_):
+            child = next(inside, None)
+            own_line = child and (State.EDITABLE in states(child) or safe(child.get_role_name) in (*FIELDS, "password text", "check box", "radio button"))
+            return " %s " % self.label(child, depth + 1) if child and not own_line else " "
+        return re.sub("\ufffc", part_of, text)
+
+    @staticmethod
+    def has_text(node):
+        """Whether it has text of its own, and not just other things inside."""
+        part = safe(node.get_text_iface)
+        text = safe(Atspi.Text.get_text, part, 0, min(safe(Atspi.Text.get_character_count, part, other=0), 4000), other="") if part else ""
+        return bool(text.replace("\ufffc", "").strip())
+
+    @staticmethod
+    def field_name(node):
+        about = safe(node.get_attributes, other={}) or {}
+        return flat(safe(node.get_name)) or flat(about.get("placeholder-text") or about.get("placeholder") or safe(node.get_description))
+
+    def walk(self, node, page=False, quiet=False, out=None):
+        """Writes down a part of the window. In a page also what is further down, elsewhere only what is showing."""
+        self.count += 1
+        if self.count > 4000 or time.monotonic() > self.end:
+            return
+        role, now = safe(node.get_role_name, other=""), states(node)
+        if State.VISIBLE not in now or (State.SHOWING not in now and not page):
+            return
+        if role.startswith("document") or role in ("frame", "dialog", "internal frame"):
+            if self.secret.search(safe(node.get_name) or ""):
+                return
+        if role.startswith("document") and not page:
+            page, quiet, out = True, False, self.page
+        if role == "password text":
+            self.password = self.password or State.FOCUSED in now
+            out.append("password field, which only the user fills in")
+            return
+        field = State.EDITABLE in now or role in FIELDS and role != "text"
+        if field or role in PRESSED:
+            label = self.field_name(node) if field else self.label(node)
+            if label or field:
+                same = sum(1 for t in self.things if t["role"] == role and t["name"] == label)
+                self.things.append({"number": len(self.things) + 1, "role": role, "kind": WORDS.get(role, "field" if field else role), "name": label,
+                                    "same": same, "field": field, "node": node, "off": State.ENABLED not in now and State.SENSITIVE not in now})
+                extra = [word for state, word in ((State.SELECTED, "selected"), (State.FOCUSED, "in use")) if state in now]
+                if role in SWITCHES:
+                    self.things[-1]["on"] = State.CHECKED in now or State.PRESSED in now
+                    extra.insert(0, "on" if self.things[-1]["on"] else "off")
+                extra += ["can't be used now"] if self.things[-1]["off"] else []
+                value = flat(self.text(node))[:200] if field else ""
+                out.append("[%d] %s: %s%s%s" % (len(self.things), self.things[-1]["kind"], label or "without a name",
+                                               " = %s" % json.dumps(value, ensure_ascii=False) if value else "", " (%s)" % ", ".join(extra) if extra else ""))
+            if role != "combo box" or field:
+                return
+        elif not quiet:
+            text = flat(self.text(node)) if self.has_text(node) else ""
+            if role in CELLS:
+                self.cells += 1
+                self.unnamed += not flat(self.label(node))
+            if not text and role in ("label", "static", "heading", "image", "icon", "table cell", "list item", "status bar", "tree item", "alert"):
+                text = flat(safe(node.get_name))
+            if text:
+                text = re.sub(r"^[•◦▪] ?", "", text)
+                out.append({"heading": "# ", "image": "Picture: ", "list item": "- "}.get(role, "") + text)
+                quiet = True  # its parts are in it already, except for what can be pressed
+        for child in children(node):
+            self.walk(child, page, quiet, out)
+
+    def read(self):
+        self.page, rest = [], []
+        self.walk(self.frame, out=rest)
+        page = "\n".join(self.page)
+        if self.page:
+            complete = len(re.sub(r"\[\d+\]", "", page)) > 40
+            text = "%s\n\nOutside the page:\n%s" % (page[:LONGEST - 1000] + ("\n(There is more, which didn't fit)" if len(page) > LONGEST - 1000 else ""),
+                                                  "\n".join(rest)[:900])
+        else:
+            complete = len(rest) >= 3 and self.unnamed * 5 <= self.cells
+            text = "\n".join(rest)[:LONGEST]
+        shown = {int(n) for n in re.findall(r"^\[(\d+)\]", text, re.M)}
+        return {"complete": complete, "text": text, "password": self.password, "things": [{k: v for k, v in t.items() if k != "node"} for t in self.things if t["number"] in shown]}
+
+    def again(self, thing):
+        """The same thing as in an earlier reading, or None if it isn't clear which one that is now."""
+        self.page = []
+        self.walk(self.frame, out=[])
+        found = [t for t in self.things if t["role"] == thing["role"] and t["name"] == thing["name"]]
+        return found[thing["same"]] if len(found) > thing["same"] and not found[thing["same"]]["off"] else None
+
+
+def children(node):
+    return [c for c in (safe(node.get_child_at_index, i) for i in range(min(safe(node.get_child_count, other=0), 400))) if c]
+
+
+def states(node):
+    found = safe(node.get_state_set)
+    return found.get_states() if found else []
+
+
+def actions(node):
+    """Firefox only starts to tell about places and actions when it's asked the first time."""
+    end = time.monotonic() + 1
+    while True:
+        node.clear_cache()
+        part, place = safe(node.get_action_iface), safe(node.get_component_iface)
+        box = safe(Atspi.Component.get_extents, place, Atspi.CoordType.WINDOW) if place else None
+        count = safe(Atspi.Action.get_n_actions, part, other=0) if part else 0
+        if box and box.width > 0 and count or time.monotonic() > end:
+            return part if count else None, place, box if box and box.width > 0 and box.height > 0 else None
+        time.sleep(0.05)
+
+
+def main():
+    Atspi.init()
+    Atspi.set_timeout(800, 1500)
+    wanted = json.load(sys.stdin)
+    window = Window(wanted["title"], wanted["secret"])
+    if not window.frame:
+        return {}
+    if sys.argv[1] == "read":
+        return window.read()
+    thing = window.again(wanted["thing"])
+    if not thing:
+        return {}
+    action, place, box = actions(thing["node"])
+    if sys.argv[1] == "spot":
+        return {"box": [box.x, box.y, box.width, box.height]} if box else {}
+    if thing["field"]:
+        return {"done": bool(place and safe(Atspi.Component.grab_focus, place))}
+    return {"done": bool(action and safe(Atspi.Action.do_action, action, 0))}
+
+
+print(json.dumps(main()))

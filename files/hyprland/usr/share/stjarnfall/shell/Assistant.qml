@@ -81,6 +81,11 @@ Scope {
         }
     }
 
+    // Apps only take part in the interface for screen readers when it's on as they start. assistant-reader uses it
+    Process {
+        running: root.usable
+        command: ["busctl", "--user", "set-property", "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true"]
+    }
     Process {
         id: helper
         command: ["/usr/bin/python3", `${Quickshell.shellDir}/assistant-helper`]

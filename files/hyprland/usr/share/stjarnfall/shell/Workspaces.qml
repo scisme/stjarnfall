@@ -9,6 +9,7 @@ Scope {
 
     property bool open: false
     property var clients: []
+    property var places: ({}) // the name of each window's workspace, by the window's address
     property var workspaces: []
     property var monitors: []
     property string seen: ""
@@ -134,6 +135,9 @@ Scope {
             onStreamFinished: {
                 try {
                     const data = JSON.parse(text);
+                    const places = data.clients.reduce((all, c) => Object.assign(all, { [c.address]: c.workspace.name }), {});
+                    if (JSON.stringify(places) !== JSON.stringify(shell.places))
+                        shell.places = places;
                     const clients = data.clients.filter(c => c.mapped && !c.hidden)
                         .map(c => ({ address: c.address, at: c.at, size: c.size, floating: c.floating,
                             fullscreen: c.fullscreen, workspace: c.workspace.name, appId: c.class }))
