@@ -7,12 +7,11 @@ ShellRoot {
         id: appList
     }
     Bar {
-        power: menu.power
+        startMenu: menu
     }
     Overview {}
     Dock {
         apps: appList
-        startMenu: menu
     }
     StartMenu {
         id: menu

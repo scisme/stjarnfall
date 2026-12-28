@@ -1,4 +1,5 @@
-// The top bar across the whole screen: workspace dots on the left, the clock in the middle, status icons on the right
+// The top bar across the whole screen: the start menu and workspace dots on the left, the clock in the middle, and an arrow on the
+// right that the status icons slide out of
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -8,7 +9,7 @@ import Quickshell.Wayland
 
 Scope {
     id: root
-    required property var power // the power actions, shared with the start menu
+    required property var startMenu // it also has the power actions
 
     property string popup: "" // "calendar", "volume", "wifi" or "power"
     property var popupScreen: null
@@ -182,6 +183,7 @@ Scope {
         property string icon
         property bool lit: false // white, to get attention
         property bool dim: false
+        property bool turned: false // upside down, for the arrow
         signal pressed(var event)
         signal scrolled(int steps)
         width: 34
@@ -197,6 +199,13 @@ Scope {
         Glyph {
             anchors.centerIn: parent
             text: status.icon
+            rotation: status.turned ? 180 : 0
+            Behavior on rotation {
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.OutCubic
+                }
+            }
             color: status.lit ? "#08080c" : area.containsMouse ? "#ffffff" : status.dim ? "#73ffffff" : "#bfffffff"
         }
         Hover {
@@ -238,9 +247,36 @@ Scope {
                 width: parent.width
                 height: 34
 
+                Rectangle {
+                    x: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34
+                    height: 26
+                    radius: 10
+                    color: overStar.containsMouse || root.startMenu.open ? "#33ffffff" : "transparent"
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: 180
+                        }
+                    }
+                    Image {
+                        anchors.centerIn: parent
+                        width: 20
+                        height: 20
+                        sourceSize: Qt.size(64, 64)
+                        smooth: true
+                        mipmap: true
+                        source: "file:///usr/share/icons/hicolor/scalable/places/stjarnfall-logo.svg"
+                    }
+                    Hover {
+                        id: overStar
+                        onClicked: root.startMenu.toggle(window.screen)
+                    }
+                }
+
                 Row {
                     id: dots
-                    x: 12
+                    x: 48
                     height: parent.height
 
                     Repeater {
@@ -305,38 +341,100 @@ Scope {
                     }
                 }
 
-                Row {
+                Item {
+                    id: tray
+                    property bool open: false
+                    readonly property bool inUse: overTray.hovered || (root.popup !== "" && root.popup !== "calendar")
                     anchors.right: parent.right
                     anchors.rightMargin: 8
+                    width: drawer.width + arrow.width
                     height: parent.height
-                    spacing: 2
+
+                    HoverHandler {
+                        id: overTray
+                    }
+                    Timer { // slides back in a while after the mouse has left
+                        running: tray.open && !tray.inUse
+                        interval: 1500
+                        onTriggered: tray.open = false
+                    }
+
+                    Item {
+                        id: drawer
+                        anchors.right: arrow.left
+                        width: tray.open ? icons.width + 2 : 0
+                        height: parent.height
+                        clip: true
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: 260
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+
+                        Row {
+                            id: icons
+                            height: parent.height
+                            spacing: 2
+                            opacity: tray.open ? 1 : 0
+                            Behavior on opacity {
+                                NumberAnimation {
+                                    duration: 200
+                                }
+                            }
+
+                            StatusIcon {
+                                icon: root.volumeIcon
+                                dim: root.muted
+                                onPressed: event => {
+                                    if (event.button === Qt.RightButton && root.sink?.audio)
+                                        root.sink.audio.muted = !root.sink.audio.muted;
+                                    else if (event.button === Qt.MiddleButton)
+                                        root.run("pavucontrol");
+                                    else
+                                        root.toggle("volume", window.screen);
+                                }
+                                onScrolled: steps => root.setVolume(root.volume + steps * 0.05)
+                            }
+                            StatusIcon {
+                                icon: root.networkIcon
+                                dim: root.network === "none"
+                                onPressed: event => event.button === Qt.MiddleButton ? root.run("nm-connection-editor") : root.toggle("wifi", window.screen)
+                            }
+                            StatusIcon {
+                                icon: root.quiet ? "\u{f009b}" : "\u{f009a}"
+                                lit: root.unread
+                                onPressed: event => root.run(event.button === Qt.RightButton ? "swaync-client -d -sw" : "swaync-client -t -sw")
+                            }
+                            StatusIcon {
+                                icon: "\u{f0425}"
+                                onPressed: root.toggle("power", window.screen)
+                            }
+                        }
+                    }
 
                     StatusIcon {
-                        icon: root.volumeIcon
-                        dim: root.muted
-                        onPressed: event => {
-                            if (event.button === Qt.RightButton && root.sink?.audio)
-                                root.sink.audio.muted = !root.sink.audio.muted;
-                            else if (event.button === Qt.MiddleButton)
-                                root.run("pavucontrol");
-                            else
-                                root.toggle("volume", window.screen);
-                        }
+                        id: arrow
+                        anchors.right: parent.right
+                        icon: "\u{f0141}"
+                        turned: tray.open
+                        onPressed: tray.open = !tray.open
                         onScrolled: steps => root.setVolume(root.volume + steps * 0.05)
-                    }
-                    StatusIcon {
-                        icon: root.networkIcon
-                        dim: root.network === "none"
-                        onPressed: event => event.button === Qt.MiddleButton ? root.run("nm-connection-editor") : root.toggle("wifi", window.screen)
-                    }
-                    StatusIcon {
-                        icon: root.quiet ? "\u{f009b}" : "\u{f009a}"
-                        lit: root.unread
-                        onPressed: event => root.run(event.button === Qt.RightButton ? "swaync-client -d -sw" : "swaync-client -t -sw")
-                    }
-                    StatusIcon {
-                        icon: "\u{f0425}"
-                        onPressed: root.toggle("power", window.screen)
+
+                        Rectangle { // unread notifications, while their icon is hidden
+                            x: parent.width - 11
+                            y: 5
+                            width: 6
+                            height: 6
+                            radius: 3
+                            color: "#ffffff"
+                            opacity: root.unread && !tray.open ? 1 : 0
+                            Behavior on opacity {
+                                NumberAnimation {
+                                    duration: 200
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -587,7 +685,7 @@ Scope {
 
         Column {
             Repeater {
-                model: root.power
+                model: root.startMenu.power
                 Rectangle {
                     id: action
                     required property var modelData

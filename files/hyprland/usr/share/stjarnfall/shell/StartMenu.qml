@@ -10,7 +10,6 @@ Scope {
     required property var apps
     property bool open: false
     property var onScreen: null
-    property real centerX: 0
     property string category: "All apps"
     property string confirming: "" // restart and shut down need a second click
 
@@ -31,10 +30,9 @@ Scope {
         { name: "Shut down", icon: "\u{f0425}", ask: true, run: "systemctl poweroff" }
     ]
 
-    function toggle(screen, x) {
+    function toggle(screen) {
         if (!root.open) {
             root.onScreen = screen;
-            root.centerX = x;
             root.category = "All apps";
             root.confirming = "";
             search.text = "";
@@ -70,8 +68,7 @@ Scope {
     IpcHandler {
         target: "start"
         function toggle(): void {
-            const screen = Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0];
-            root.toggle(screen, screen.width / 2);
+            root.toggle(Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]);
         }
         function find(text: string): string {
             return root.found(text).slice(0, 5).map(a => a.name).join(", ");
@@ -86,16 +83,14 @@ Scope {
 
     SlidePanel {
         id: panel
-        fromTop: false
         shown: root.open
         onDismissed: root.open = false
         screen: root.onScreen ?? Quickshell.screens[0]
 
         Rectangle {
             id: card
-            x: Math.max(8, Math.min(parent.width - width - 8, root.centerX - width / 2))
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 10 - (1 - panel.slide) * (height + 10)
+            x: 10 // under the star in the bar
+            y: 8 - (1 - panel.slide) * (height + 8)
             width: 660
             height: 560
             radius: 22

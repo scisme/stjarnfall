@@ -1,26 +1,20 @@
-// The glass strip along the top or bottom of the screen, which curves away from the edge at both sides.
+// The glass strip along the top of the screen, which curves down at both sides.
 // Its other edges are just outside the screen, so only the line towards the windows shows
 import QtQuick
 import QtQuick.Shapes
 
 Shape {
     id: glass
-    property bool atBottom: false
     property int thickness: 34
     readonly property int corner: 14
 
     anchors {
         left: parent.left
         right: parent.right
-        top: atBottom ? undefined : parent.top
-        bottom: atBottom ? parent.bottom : undefined
+        top: parent.top
     }
     height: thickness + corner
     preferredRendererType: Shape.CurveRenderer
-    transform: Scale { // the bottom one is the top one upside down
-        origin.y: glass.height / 2
-        yScale: glass.atBottom ? -1 : 1
-    }
 
     ShapePath {
         fillColor: "#a608080c"

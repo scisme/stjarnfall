@@ -1,4 +1,4 @@
-// The dock, a strip across the bottom of the screen: one icon per app, with a dot under the ones that are open
+// The dock: one icon per app, with a dot under the ones that are open
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -7,7 +7,6 @@ import Quickshell.Wayland
 Scope {
     id: root
     required property var apps
-    required property var startMenu
     property string menuFor: "" // app whose right-click menu is open
     property real menuX: 0
     property var menuScreen: null
@@ -15,7 +14,7 @@ Scope {
     readonly property real iconSize: 42
     readonly property real cell: 52
     readonly property real gap: 17 // width of the dividing line and its space
-    readonly property var items: ["start", ...apps.pinned, ...(apps.others.length > 0 ? ["|"] : []), ...apps.others]
+    readonly property var items: [...apps.pinned, ...(apps.others.length > 0 ? ["|"] : []), ...apps.others]
 
     IpcHandler {
         target: "dock"
@@ -26,7 +25,7 @@ Scope {
             root.apps.keep(id, yes);
         }
         function state(): string {
-            return root.items.map(id => `${id}:${id === "start" || id === "|" ? "" : root.apps.windowsOf(id).length}`).join(" ");
+            return root.items.map(id => `${id}:${id === "|" ? "" : root.apps.windowsOf(id).length}`).join(" ");
         }
         function menu(id: string): void {
             root.menuScreen = Quickshell.screens[0];
@@ -49,19 +48,11 @@ Scope {
                 right: true
             }
             implicitHeight: 150 // room above the dock for names and larger icons
-            exclusiveZone: panel.height
+            exclusiveZone: 68
             WlrLayershell.namespace: "dock"
             WlrLayershell.layer: WlrLayer.Top
             mask: Region {
-                item: panel
-                Region {
-                    item: hit
-                }
-            }
-
-            EdgeGlass {
-                atBottom: true
-                thickness: panel.height
+                item: hit
             }
 
             // Where each icon sits when nothing is enlarged, so the icons don't chase the mouse
@@ -73,11 +64,18 @@ Scope {
                 return x + (root.items[index] === "|" ? root.gap : root.cell) / 2;
             }
 
-            Item {
+            Rectangle {
                 id: panel
+                visible: root.items.length > 0
+                anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                width: parent.width
-                height: 58
+                anchors.bottomMargin: 8
+                width: row.width + 14
+                height: 60
+                radius: 20
+                color: "#a608080c"
+                border.width: 1
+                border.color: "#59ffffff"
             }
 
             Item { // contains the icons, otherwise they would hide the mouse from the hover handler
@@ -85,7 +83,7 @@ Scope {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 width: row.width + 14
-                height: panel.height + (hover.hovered ? 16 : 0)
+                height: 68 + (hover.hovered ? 16 : 0)
 
                 HoverHandler {
                     id: hover
@@ -95,6 +93,7 @@ Scope {
                     id: row
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 8
                     height: panel.height
 
                     Repeater {
@@ -107,8 +106,7 @@ Scope {
                             required property string modelData
                             required property int index
                             readonly property bool line: modelData === "|"
-                            readonly property bool start: modelData === "start"
-                            readonly property int open: line || start ? 0 : root.apps.windowsOf(modelData).length
+                            readonly property int open: line ? 0 : root.apps.windowsOf(modelData).length
                             readonly property bool starting: open === 0 && root.apps.starting[modelData] === true
                             // Icons near the mouse grow, most of all the one under it
                             readonly property real near: {
@@ -146,8 +144,7 @@ Scope {
                                 smooth: true
                                 mipmap: true
                                 fillMode: Image.PreserveAspectFit
-                                source: slot.line ? "" : slot.start
-                                    ? "file:///usr/share/icons/hicolor/scalable/places/stjarnfall-logo.svg" : root.apps.icon(slot.modelData)
+                                source: slot.line ? "" : root.apps.icon(slot.modelData)
 
                                 // A slow fade in and out while the app is starting
                                 SequentialAnimation on opacity {
@@ -182,7 +179,7 @@ Scope {
                                 }
                             }
                             Rectangle { // name of the app under the mouse
-                                visible: mouse.containsMouse && root.menuFor === "" && !root.startMenu.open
+                                visible: mouse.containsMouse && root.menuFor === ""
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: icon.top
                                 anchors.bottomMargin: 10
@@ -195,7 +192,7 @@ Scope {
                                 Text {
                                     id: title
                                     anchors.centerIn: parent
-                                    text: slot.start ? "Start" : slot.line ? "" : root.apps.name(slot.modelData).slice(0, 50)
+                                    text: slot.line ? "" : root.apps.name(slot.modelData).slice(0, 50)
                                     textFormat: Text.PlainText
                                     color: "#ffffff"
                                     font.family: "Noto Sans"
@@ -210,9 +207,7 @@ Scope {
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                                 onClicked: event => {
-                                    if (slot.start) {
-                                        root.startMenu.toggle(window.screen, slot.mapToItem(null, slot.width / 2, 0).x);
-                                    } else if (event.button === Qt.RightButton) {
+                                    if (event.button === Qt.RightButton) {
                                         root.menuScreen = window.screen;
                                         root.menuX = slot.mapToItem(null, slot.width / 2, 0).x;
                                         root.menuFor = slot.modelData;

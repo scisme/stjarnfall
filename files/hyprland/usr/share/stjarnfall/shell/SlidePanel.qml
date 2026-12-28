@@ -47,7 +47,7 @@ PanelWindow {
         id: area
         anchors.fill: parent
         anchors.topMargin: window.fromTop ? 34 : 0
-        anchors.bottomMargin: window.fromTop ? 0 : 58
+        anchors.bottomMargin: window.fromTop ? 0 : 68
         clip: true
         focus: true
         Keys.onEscapePressed: window.dismissed()
