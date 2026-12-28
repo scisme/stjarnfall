@@ -5,7 +5,6 @@ modules:
       packages:
         - bazzite-portal
         - bazzite-updater # only the app; uupd still updates the system in the background
-        - krunner-yafti # Portal results in the KDE search
 
   - type: script
     scripts:
