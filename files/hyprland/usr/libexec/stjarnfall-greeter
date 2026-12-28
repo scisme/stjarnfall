@@ -1,0 +1,35 @@
+#!/bin/sh
+# The login screen, started by greetd. If the graphical one crashes or doesn't appear, greetd starts
+# this again and the text login takes over until the next restart.
+
+# SELinux lets the login screen write here, but not in a folder of its own in /run
+state=/var/lib/greetd/login
+
+if [ "$1" = ui ]; then # started by Hyprland, below
+    quickshell -p /usr/share/stjarnfall/greeter && touch "$state/done"
+    exec hyprctl dispatch 'hl.dsp.exit()'
+fi
+
+boot=$(cat /proc/sys/kernel/random/boot_id)
+# "failed" is written before trying and removed after a login, so the text login also takes over
+# if this script is stopped halfway or can't write at all
+if [ "$(cat "$state/failed" 2> /dev/null)" != "$boot" ] &&
+    mkdir -p "$state" && echo "$boot" > "$state/failed" && rm -f "$state/ready" "$state/done"; then
+    Hyprland --config /usr/share/stjarnfall/greeter/hyprland.lua > "$state/log" 2>&1 &
+    hyprland=$!
+    (
+        sleep 25
+        [ -e "$state/ready" ] && exit
+        kill "$hyprland"
+        sleep 3
+        kill -9 "$hyprland"
+    ) 2> /dev/null &
+    watchdog=$!
+    wait "$hyprland"
+    kill "$watchdog" 2> /dev/null
+    [ -e "$state/done" ] || exit 1
+    rm -f "$state/failed"
+    exit 0
+fi
+
+exec tuigreet --time --remember --asterisks --greeting 'Stjärnfall' --cmd start-hyprland

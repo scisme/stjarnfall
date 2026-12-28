@@ -2,5 +2,5 @@
 vt = 1
 
 [default_session]
-command = "tuigreet --time --remember --asterisks --greeting 'Stjärnfall' --cmd start-hyprland"
+command = "/usr/libexec/stjarnfall-greeter"
 user = "greetd"
