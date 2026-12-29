@@ -255,11 +255,11 @@ class Assistant:
         self.stop_agent()  # a new conversation gets a new container, so nothing of the old one can be left
         self.stop_browser()  # with its cookies and everything else
         self.sources = []  # web pages it has read for this answer
+        self.visited = set()  # and for the whole conversation
         self.browsed = False
         self.web_trusted = None
         self.exposed = False  # whether the model has read something on the screen, which can be private and written by others
         self.surfed = False  # whether it has read web pages
-        self.last = time.monotonic()
         self.trusted = None  # the window where the user allowed all steps of this request
         self.acted = False
         self.mouse = None  # ydotoold, while it's needed
@@ -357,7 +357,8 @@ class Assistant:
             self.name, "--network=none", "--memory=1g", "--pids-limit=100", "--volume=/usr:/usr:ro", "--volume=%s:/run/assistant:ro" % home,
             *("--volume=%s:/assistant/%s:ro" % (os.path.join(HERE, file), file) for file in ("assistant-agent", "assistant_link.py")),
             inside=["/usr/bin/python3", "-I", "-S", "-B", "/assistant/assistant-agent"]),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", start_new_session=True)
+            # why a container didn't start ends up in the log
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", start_new_session=True)
         self.link = Link(self.agent.stdout, self.agent.stdin, self.serve, lambda method, params: events.put(("heard", method, params)), lambda: events.put(("gone",)))
 
     def stop_agent(self):
@@ -410,9 +411,6 @@ class Assistant:
         raise Problem("The assistant lost its train of thought. Try again.")
 
     def ask(self, question):
-        if time.monotonic() - self.last > 600:
-            self.reset()
-        self.last = time.monotonic()
         self.trusted, self.acted, self.question = None, False, question.lower()
         self.reading = self.view = None
         self.pressed = []  # for this request
@@ -471,7 +469,6 @@ class Assistant:
                 self.stop_agent()
             raise
         finally:
-            self.last = time.monotonic()
             self.trusted = None
             if self.mouse:
                 self.mouse.terminate()
@@ -1269,6 +1266,7 @@ class Assistant:
         self.page = {"address": address, "things": links + controls}
         if address not in [p["address"] for p in self.sources]:
             self.sources.append({"address": address, "title": title, "site": self.site(address)})
+            self.visited.add(address)
         send("saw", text="Read %s" % self.site(address))
         self.show_picture(self.page, page.get("picture"))
         send("sources", pages=self.sources[-4:])
@@ -1384,7 +1382,7 @@ class Assistant:
         elif do == "new":
             self.reset()
         elif do == "page":  # a click on a source
-            if message.get("address") in [page["address"] for page in self.sources]:
+            if message.get("address") in self.visited:
                 launch("xdg-open", message["address"])
         elif do == "store":  # a click in the list of apps
             if APP_ID.match(message.get("id", "")):

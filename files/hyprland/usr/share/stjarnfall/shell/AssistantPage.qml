@@ -4,11 +4,21 @@ import QtQuick
 NotchPage {
     id: page
     required property var assistant
-    width: 540
-    height: 42 + (body.height > 0 ? Math.min(body.height, 470) + 14 : 0)
+    width: 500
+    height: 42 + (body.height > 0 ? Math.min(body.height, 530) + 14 : 0)
     function start() {
         search.text = "";
         search.forceActiveFocus();
+        scroll.follow = true;
+        scroll.toEnd();
+    }
+
+    function write() {
+        if (page.assistant.busy || !search.text.trim())
+            return;
+        page.assistant.ask(search.text);
+        search.text = "";
+        scroll.follow = true;
     }
 
     component Label: Text {
@@ -17,41 +27,15 @@ NotchPage {
         font.family: "Noto Sans"
         font.pixelSize: 14
     }
-    component Button: Rectangle {
-        id: button
-        property string text
-        property bool strong: false
-        property bool picked: false
-        signal clicked
-        width: caption.implicitWidth + 32
-        height: 34
-        radius: 11
-        color: strong ? (over.containsMouse ? "#ffffff" : "#e6ffffff") : over.containsMouse ? "#33ffffff" : "#1affffff"
-        border.width: picked ? 2 : 0
-        border.color: strong ? "#8c9fb4ff" : "#b3ffffff"
-        Label {
-            id: caption
-            anchors.centerIn: parent
-            text: button.text
-            color: button.strong ? "#08080c" : "#ffffff"
-        }
-        MouseArea {
-            id: over
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: button.clicked()
-        }
-    }
-
     Rectangle {
         id: field
         anchors.bottom: parent.bottom // stays in place while the answer grows above it
         width: parent.width
         height: 42
-        radius: 14
+        radius: 21
         color: "#1affffff"
         Image {
-            x: 12
+            x: 14
             anchors.verticalCenter: parent.verticalCenter
             width: 20
             height: 20
@@ -62,7 +46,7 @@ NotchPage {
             x: 42
             anchors.verticalCenter: parent.verticalCenter
             visible: search.text === ""
-            text: page.assistant.stage === "setup" ? "The assistant isn't ready yet" : page.assistant.question ? "Ask something more" : "Ask or tell me something"
+            text: page.assistant.stage === "setup" ? "The assistant isn't ready yet" : page.assistant.question ? "Write a message" : "Ask or tell me something"
             color: "#66ffffff"
             font.pixelSize: 15
         }
@@ -70,7 +54,7 @@ NotchPage {
         TextInput {
             id: search
             x: 42
-            width: parent.width - 90
+            width: buttons.x - x - 10
             anchors.verticalCenter: parent.verticalCenter
             focus: page.current
             clip: true
@@ -93,8 +77,9 @@ NotchPage {
                     else if (enter && !event.isAutoRepeat)
                         page.assistant.reply(page.assistant.picked > 0, page.assistant.picked === 2);
                 } else if (enter) {
-                    page.assistant.ask(text);
-                    text = "";
+                    page.write();
+                } else if ([Qt.Key_PageUp, Qt.Key_PageDown].includes(event.key)) {
+                    scroll.move(event.key === Qt.Key_PageUp ? -200 : 200);
                 } else if (event.key === Qt.Key_N && event.modifiers & Qt.ControlModifier) {
                     page.assistant.restart();
                     text = "";
@@ -104,21 +89,49 @@ NotchPage {
                 event.accepted = true;
             }
         }
-        Text { // stop, or start over
+        Row {
+            id: buttons
             anchors.right: parent.right
-            anchors.rightMargin: 14
+            anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
-            visible: page.assistant.busy || page.assistant.question !== ""
-            text: page.assistant.busy ? "\u{f04db}" : "\u{f0450}"
-            color: corner.containsMouse ? "#ffffff" : "#99ffffff"
-            font.family: "Symbols Nerd Font"
-            font.pixelSize: 18
-            MouseArea {
-                id: corner
-                anchors.fill: parent
-                anchors.margins: -8
-                hoverEnabled: true
-                onClicked: page.assistant.busy ? page.assistant.send({ do: "stop" }) : page.assistant.restart()
+            spacing: 4
+            Item { // start over
+                visible: !page.assistant.busy && page.assistant.question !== ""
+                width: 30
+                height: 30
+                Text {
+                    anchors.centerIn: parent
+                    text: "\u{f0450}"
+                    color: over.containsMouse ? "#ffffff" : "#80ffffff"
+                    font.family: "Symbols Nerd Font"
+                    font.pixelSize: 18
+                }
+                MouseArea {
+                    id: over
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: page.assistant.restart()
+                }
+            }
+            Rectangle { // send, or stop
+                readonly property bool useful: page.assistant.busy || search.text.trim() !== ""
+                width: 30
+                height: 30
+                radius: 15
+                color: !useful ? "#1affffff" : go.containsMouse ? "#ffffff" : "#e6ffffff"
+                Text {
+                    anchors.centerIn: parent
+                    text: page.assistant.busy ? "\u{f04db}" : "\u{f005d}"
+                    color: parent.useful ? "#08080c" : "#66ffffff"
+                    font.family: "Symbols Nerd Font"
+                    font.pixelSize: page.assistant.busy ? 15 : 18
+                }
+                MouseArea {
+                    id: go
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: page.assistant.busy ? page.assistant.send({ do: "stop" }) : page.write()
+                }
             }
         }
     }
@@ -134,10 +147,23 @@ NotchPage {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
+        // The newest message stays in view, unless the user has scrolled up to read something
+        property bool follow: true
+        function toEnd() {
+            contentY = Math.max(0, contentHeight - height);
+        }
+        function move(by) {
+            contentY = Math.max(0, Math.min(contentHeight - height, contentY + by));
+            follow = contentY >= contentHeight - height - 20;
+        }
+        onMovementEnded: follow = contentY >= contentHeight - height - 20
+        onContentHeightChanged: if (follow) toEnd()
+        onHeightChanged: if (follow) toEnd()
+
         Column {
             id: body
             width: scroll.width
-            spacing: 12
+            spacing: 14
 
             // Before the first use
             Label {
@@ -167,221 +193,58 @@ NotchPage {
                     color: "#ffffff"
                 }
             }
-            Button {
+            AssistantButton {
                 visible: page.assistant.stage === "setup" && (["problem", ""].includes(page.assistant.install) || page.assistant.installText.includes("data limit"))
                 strong: true
                 text: page.assistant.install === "waiting" ? "Download anyway" : page.assistant.install === "problem" ? "Try again" : "Install"
                 onClicked: page.assistant.setup()
             }
 
-            // Before the first question
-            Repeater {
-                model: page.assistant.stage === "ready" && !page.assistant.question && !page.assistant.busy && !page.assistant.answer ? page.assistant.examples : []
-                Label {
-                    required property string modelData
-                    text: modelData
-                    color: hint.containsMouse ? "#ffffff" : "#80ffffff"
-                    MouseArea {
-                        id: hint
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: page.assistant.ask(parent.modelData)
-                    }
-                }
-            }
-
-            Label {
-                visible: text !== ""
+            Flow { // before the first question
+                visible: page.assistant.stage === "ready" && !page.assistant.question
                 width: parent.width
-                wrapMode: Text.Wrap
-                text: page.assistant.question
-                color: "#80ffffff"
-            }
-
-            Row { // what it has seen
-                visible: page.assistant.saw !== null
-                spacing: 12
-                Rectangle {
-                    visible: glimpse.source != ""
-                    width: glimpse.width + 2
-                    height: glimpse.height + 2
-                    color: "transparent"
-                    border.width: 1
-                    border.color: "#40ffffff"
-                    Image {
-                        id: glimpse
-                        x: 1
-                        y: 1
-                        height: 72
-                        width: Math.min(200, implicitHeight > 0 ? implicitWidth / implicitHeight * 72 : 0)
-                        fillMode: Image.PreserveAspectCrop
-                        source: page.assistant.saw?.picture ?? ""
-                    }
-                }
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, 290)
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 3
-                    elide: Text.ElideRight
-                    text: page.assistant.saw?.text ?? ""
-                    color: "#80ffffff"
-                    font.pixelSize: 12
-                }
-            }
-
-            Label {
-                visible: text !== ""
-                width: parent.width
-                wrapMode: Text.Wrap
-                lineHeight: 1.15
-                text: page.assistant.answer
-                color: page.assistant.problem ? "#ff8fa3" : "#ffffff"
-            }
-
-            Column { // web pages it has read, which open in the user's own browser
-                visible: page.assistant.sources.length > 0 && !page.assistant.busy
-                width: parent.width
-                spacing: 4
+                spacing: 8
                 Repeater {
-                    model: page.assistant.sources
-                    Label {
-                        id: source
-                        required property var modelData
-                        width: Math.min(implicitWidth, body.width)
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        text: modelData.title && modelData.title !== modelData.site ? `${modelData.site}  ·  ${modelData.title}` : modelData.site
-                        color: visit.containsMouse ? "#ffffff" : "#99b4c4ff"
-                        font.pixelSize: 12
-                        MouseArea {
-                            id: visit
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: page.assistant.openPage(source.modelData.address)
-                        }
+                    model: page.assistant.examples
+                    AssistantButton {
+                        required property string modelData
+                        text: modelData
+                        radius: 17
+                        onClicked: page.assistant.ask(modelData)
                     }
                 }
             }
 
-            Column { // apps it has found
-                visible: page.assistant.found.length > 0
+            Repeater { // the conversation so far
+                model: page.assistant.past
+                AssistantTalk {
+                    required property var modelData
+                    width: body.width
+                    assistant: page.assistant
+                    question: modelData.question
+                    answer: modelData.answer
+                    problem: modelData.problem
+                    sources: modelData.sources
+                    task: modelData.task
+                    saw: modelData.saw
+                    found: modelData.found
+                    keywords: modelData.keywords
+                }
+            }
+            AssistantTalk {
+                visible: page.assistant.question !== ""
                 width: parent.width
-                spacing: 2
-                Repeater {
-                    model: page.assistant.found
-                    Rectangle {
-                        id: row
-                        required property var modelData
-                        width: body.width
-                        height: 46
-                        radius: 11
-                        color: pick.containsMouse ? "#24ffffff" : "transparent"
-                        Label {
-                            x: 10
-                            y: 5
-                            width: parent.width - 100
-                            elide: Text.ElideRight
-                            text: row.modelData.name
-                        }
-                        Label {
-                            x: 10
-                            y: 25
-                            width: parent.width - 100
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                            text: row.modelData.summary
-                            color: "#80ffffff"
-                            font.pixelSize: 12
-                        }
-                        Label {
-                            anchors.right: parent.right
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: row.modelData.installed ? "Installed" : pick.containsMouse ? "Show" : ""
-                            color: "#99ffffff"
-                            font.pixelSize: 12
-                        }
-                        MouseArea {
-                            id: pick
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                page.assistant.send({ do: "store", id: row.modelData.id });
-                                page.assistant.closed();
-                            }
-                        }
-                    }
-                }
-                Label {
-                    x: 10
-                    height: 30
-                    verticalAlignment: Text.AlignVCenter
-                    text: "Show more in Bazaar"
-                    color: more.containsMouse ? "#ffffff" : "#99ffffff"
-                    font.pixelSize: 13
-                    MouseArea {
-                        id: more
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            page.assistant.send({ do: "store", keywords: page.assistant.keywords });
-                            page.assistant.closed();
-                        }
-                    }
-                }
-            }
-
-            Column { // something that needs a yes
-                visible: page.assistant.asking !== null
-                width: parent.width
-                spacing: 12
-                Label {
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    lineHeight: 1.15
-                    text: page.assistant.asking?.text ?? ""
-                    maximumLineCount: 12
-                    elide: Text.ElideRight
-                }
-                Image { // where it's going to click
-                    visible: status === Image.Ready
-                    source: page.assistant.asking?.picture ?? ""
-                    width: 440
-                    height: 140
-                }
-                Row {
-                    spacing: 8
-                    Button {
-                        text: "Cancel"
-                        picked: page.assistant.picked === 0
-                        onClicked: page.assistant.reply(false)
-                    }
-                    Button {
-                        text: page.assistant.asking?.button ?? ""
-                        strong: true
-                        picked: page.assistant.picked === 1
-                        onClicked: page.assistant.reply(true)
-                    }
-                    Button {
-                        visible: page.assistant.asking?.all ?? false
-                        text: "Allow all for this request"
-                        picked: page.assistant.picked === 2
-                        onClicked: page.assistant.reply(true, true)
-                    }
-                }
-            }
-
-            Label {
-                visible: page.assistant.busy && page.assistant.status !== "" && !page.assistant.asking
-                text: `${page.assistant.status}…`
-                color: "#99ffffff"
-                SequentialAnimation on opacity {
-                    running: page.assistant.busy && page.assistant.open
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 0.45; duration: 900; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
-                }
+                assistant: page.assistant
+                question: page.assistant.question
+                answer: page.assistant.answer
+                problem: page.assistant.problem
+                sources: page.assistant.sources
+                task: page.assistant.shown
+                saw: page.assistant.saw
+                found: page.assistant.found
+                keywords: page.assistant.keywords
+                asking: page.assistant.asking
+                status: page.assistant.busy ? page.assistant.status : ""
             }
 
             Column { // what is being looked into in the background
