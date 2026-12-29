@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Reads one window through the interface that screen readers use, and presses one thing in it.
 
-assistant-helper starts it for every reading, so a hanging app can't block the assistant and nothing is kept.
+assistant-door starts it for every reading, so a hanging app can't block the assistant and nothing is kept.
 Password fields are never read, and neither is anything that belongs to a password manager.
 
 assistant-reader read   {"title", "secret"}                          -> {"complete", "text", "things"} or {}

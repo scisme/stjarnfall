@@ -1,5 +1,5 @@
-// The assistant: answers questions and carries out requests, from the corner of the screen or with Super+A. assistant-helper
-// talks to the language model on this computer and carries out what it picks; AssistantPage draws what the helper reports
+// The assistant: answers questions and carries out requests, from the corner of the screen or with Super+A. assistant-door
+// starts the assistant in its container and carries out what it picks; AssistantPage draws what the door reports
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -110,7 +110,7 @@ Scope {
     }
     Process {
         id: helper
-        command: ["/usr/bin/python3", `${Quickshell.shellDir}/assistant-helper`]
+        command: ["/usr/bin/python3", `${Quickshell.shellDir}/assistant-door`]
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
@@ -118,7 +118,7 @@ Scope {
                 try {
                     news = JSON.parse(line);
                 } catch (error) {
-                    console.warn("assistant: unexpected answer from the helper");
+                    console.warn("assistant: unexpected answer from the door");
                     return;
                 }
                 switch (news.type) {
