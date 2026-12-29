@@ -1,7 +1,8 @@
 // The notch at the top of the screen. It shows the clock, and grows when it's clicked: a search bar for apps,
-// the calendar, volume, Wi-Fi, notifications and power
+// switches, volume, what is playing and notifications, with pages for the calendar, Wi-Fi, Bluetooth and power
 import QtQuick
 import Quickshell
+import Quickshell.Bluetooth
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Pipewire
@@ -12,13 +13,21 @@ Scope {
     required property var apps
     required property var notifications
 
-    property string popup: "" // the open page: "main", "wifi", "notifications" or "power"
+    property string popup: "" // the open page: "main", "calendar", "wifi", "bluetooth", "notifications" or "power"
     property string query: "" // what is typed in the search bar
     property string confirming: "" // restart and shut down need a second click
     onPopupChanged: confirming = ""
     property var popupScreen: null
     property string network: "none" // "wifi", "wired" or "none"
+    property string networkName: ""
+    property bool radio: true // Wi-Fi is on
     property int signal: 0
+    property bool awake: false // the screen stays on
+    property bool browsing: false // showing all apps
+    readonly property bool reading: popup === "notifications" || popup === "main" && !browsing && query.trim() === "" // notifications are in view
+    onReadingChanged: if (reading) notifications.read()
+    readonly property var bluetooth: Bluetooth.defaultAdapter
+    readonly property var headphones: bluetooth?.devices.values.filter(d => d.connected) ?? []
 
     readonly property var sink: Pipewire.defaultAudioSink
     readonly property bool muted: sink?.audio?.muted ?? true
@@ -67,11 +76,15 @@ Scope {
     Process {
         id: networkQuery
         running: true
-        command: ["sh", "-c", "nmcli -t -f TYPE,STATE device; nmcli -t -f IN-USE,SIGNAL device wifi list --rescan no"]
+        command: ["sh", "-c", "nmcli -t -f TYPE,STATE,CONNECTION device; echo radio:$(nmcli radio wifi); nmcli -t -f IN-USE,SIGNAL device wifi list --rescan no"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.split("\n");
-                root.network = lines.includes("ethernet:connected") ? "wired" : lines.includes("wifi:connected") ? "wifi" : "none";
+                const wired = lines.find(l => l.startsWith("ethernet:connected:"));
+                const here = wired ?? lines.find(l => l.startsWith("wifi:connected:"));
+                root.network = wired ? "wired" : here ? "wifi" : "none";
+                root.networkName = here?.split(":").slice(2).join(":").replace(/\\(.)/g, "$1") ?? "";
+                root.radio = lines.includes("radio:enabled");
                 root.signal = parseInt(lines.find(l => l.startsWith("*:"))?.slice(2) ?? "0");
             }
         }
@@ -82,6 +95,11 @@ Scope {
         stdout: SplitParser {
             onRead: networkAgain.restart()
         }
+    }
+    Process { // hypridle leaves the screen alone while this runs
+        running: root.awake
+        command: ["systemd-inhibit", "--what=idle", "--who=Stjärnfall", "--why=Keep awake", "sleep", "infinity"]
+        onExited: root.awake = false
     }
     Timer {
         id: networkAgain
@@ -98,7 +116,7 @@ Scope {
     IpcHandler {
         target: "bar"
         function popup(kind: string): void {
-            root.toggle(["wifi", "notifications", "power"].includes(kind) ? kind : "main", root.focusedScreen());
+            root.toggle(["calendar", "wifi", "bluetooth", "notifications", "power"].includes(kind) ? kind : "main", root.focusedScreen());
         }
         function search(text: string): void { // opens it with something typed in
             if (root.popup !== "main")
@@ -157,8 +175,6 @@ Scope {
                     mainPage.reset();
                     search.forceActiveFocus();
                 }
-                if (wanted === "notifications")
-                    root.notifications.read();
                 growing = wanted !== "";
                 open = growing;
             }
@@ -167,7 +183,7 @@ Scope {
             color: "transparent"
             anchors.top: true
             implicitWidth: 800 // room for the open notch and its shadow; only the notch itself takes clicks
-            implicitHeight: 640
+            implicitHeight: Math.min(960, modelData.height)
             exclusiveZone: 28
             WlrLayershell.namespace: "stjarnfall-bar"
             WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Top
@@ -178,7 +194,7 @@ Scope {
 
             Notch {
                 id: notch
-                readonly property Item view: window.page === "wifi" ? wifi : window.page === "power" ? powerPage : window.page === "notifications" ? messages : mainPage
+                readonly property Item view: window.page === "wifi" ? wifi : window.page === "bluetooth" ? devices : window.page === "calendar" ? month : window.page === "power" ? powerPage : window.page === "notifications" ? messages : mainPage
                 readonly property int duration: window.growing ? 480 : 340
                 anchors.horizontalCenter: parent.horizontalCenter
 
@@ -344,24 +360,52 @@ Scope {
                                 onClicked: root.popup = "main"
                             }
                         }
-                        Label {
+                        Label { // the date, which opens the calendar
+                            visible: window.page === "main"
+                            x: 30
+                            height: parent.height
+                            text: clock.date.toLocaleDateString(Qt.locale("en_GB"), "ddd d MMMM")
+                            color: overDate.containsMouse ? "#ffffff" : "#99ffffff"
+                            font.pixelSize: 13
+                            Hover {
+                                id: overDate
+                                onClicked: root.popup = "calendar"
+                            }
+                        }
+                        Row {
                             visible: window.page === "main"
                             anchors.right: parent.right
-                            anchors.rightMargin: 24
-                            height: parent.height
-                            text: clock.date.toLocaleDateString(Qt.locale("en_GB"), "dddd d MMMM")
-                            color: "#99ffffff"
-                            font.pixelSize: 13
+                            anchors.rightMargin: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+                            Repeater {
+                                model: [{ icon: "\u{f00ed}", page: "calendar" }, { icon: "\u{f0425}", page: "power" }]
+                                Rectangle {
+                                    required property var modelData
+                                    width: 28
+                                    height: 28
+                                    radius: 14
+                                    color: overIcon.containsMouse ? "#33ffffff" : "#1affffff"
+                                    Glyph {
+                                        anchors.centerIn: parent
+                                        text: parent.modelData.icon
+                                        font.pixelSize: 15
+                                    }
+                                    Hover {
+                                        id: overIcon
+                                        onClicked: root.popup = parent.modelData.page
+                                    }
+                                }
+                            }
                         }
                     }
 
                     NotchPage {
                         id: mainPage
                         current: window.page === "main"
-                        width: 638
-                        height: 54 + (searching ? Math.min(3.5, Math.max(1, Math.ceil(grid.count / grid.columns))) * grid.cellHeight : Math.max(month.height, side.height))
-                        property bool browsing: false // showing all apps
-                        readonly property bool searching: browsing || search.text.trim() !== ""
+                        width: 440
+                        height: 54 + (searching ? Math.min(3.5, Math.max(1, Math.ceil(grid.count / grid.columns))) * grid.cellHeight : side.height)
+                        readonly property bool searching: root.browsing || search.text.trim() !== ""
 
                         function start(app) {
                             if (!app)
@@ -370,7 +414,7 @@ Scope {
                             root.apps.launch(app.id);
                         }
                         function reset() {
-                            browsing = false;
+                            root.browsing = false;
                             grid.currentIndex = 0;
                             grid.positionViewAtBeginning();
                         }
@@ -425,14 +469,14 @@ Scope {
                                     } else if (by !== undefined && mainPage.searching) {
                                         grid.currentIndex = Math.max(0, Math.min(grid.count - 1, grid.currentIndex + by));
                                     } else if (event.key === Qt.Key_Down) {
-                                        mainPage.browsing = true;
+                                        root.browsing = true;
                                     } else {
                                         return;
                                     }
                                     event.accepted = true;
                                 }
                             }
-                            Rectangle { // all apps, or back to the calendar
+                            Rectangle { // all apps, or back
                                 anchors.right: parent.right
                                 anchors.rightMargin: 5
                                 anchors.verticalCenter: parent.verticalCenter
@@ -451,7 +495,7 @@ Scope {
                                         const showAll = !mainPage.searching;
                                         search.text = "";
                                         mainPage.reset();
-                                        mainPage.browsing = showAll;
+                                        root.browsing = showAll;
                                     }
                                 }
                             }
@@ -459,7 +503,7 @@ Scope {
 
                         GridView {
                             id: grid
-                            readonly property int columns: 6
+                            readonly property int columns: 4
                             y: 54
                             width: parent.width
                             height: parent.height - y
@@ -522,49 +566,163 @@ Scope {
                             color: "#80ffffff"
                         }
 
-                        Loader {
-                            id: month
-                            y: 54
-                            visible: !mainPage.searching
-                            active: inner.visible
-                            sourceComponent: calendar
-                            height: 276
-                        }
                         Column {
                             id: side
                             y: 54
                             visible: !mainPage.searching
-                            anchors.right: parent.right
-                            width: 320
-                            spacing: 14
-                            Row {
+                            width: parent.width
+                            spacing: 10
+                            Grid {
+                                id: tiles
+                                readonly property int wide: (width - 56 - 2 * spacing) / 2
+                                width: parent.width
+                                columns: 3
                                 spacing: 10
-                                NotchButton {
+                                NotchTile {
+                                    width: tiles.wide
+                                    more: true
                                     icon: root.networkIcon
                                     name: root.network === "wired" ? "Wired" : "Wi-Fi"
-                                    onPressed: root.popup = "wifi"
-                                }
-                                NotchButton {
-                                    icon: root.notifications.silent ? "\u{f009b}" : "\u{f009a}"
-                                    name: root.notifications.silent ? "Silent" : "Notifications"
-                                    lit: root.notifications.unread
-                                    onPressed: event => {
-                                        if (event.button === Qt.RightButton)
-                                            root.notifications.silent = !root.notifications.silent;
+                                    detail: root.network !== "none" ? root.networkName || "Connected" : root.radio ? "Not connected" : "Off"
+                                    on: root.network === "wired" || root.radio
+                                    onOpened: root.popup = "wifi"
+                                    onSwitched: {
+                                        if (root.network === "wired")
+                                            root.popup = "wifi";
                                         else
-                                            root.popup = "notifications";
+                                            Quickshell.execDetached(["nmcli", "radio", "wifi", root.radio ? "off" : "on"]);
                                     }
                                 }
-                                NotchButton {
-                                    icon: "\u{f0425}"
-                                    name: "Power"
-                                    onPressed: root.popup = "power"
+                                NotchTile {
+                                    width: tiles.wide
+                                    icon: root.notifications.silent ? "\u{f009b}" : "\u{f009a}"
+                                    name: "Silent"
+                                    detail: root.notifications.silent ? "On" : "Off"
+                                    on: root.notifications.silent
+                                    onSwitched: root.notifications.silent = !root.notifications.silent
+                                }
+                                NotchTile {
+                                    width: 56
+                                    icon: "\u{f033e}"
+                                    onSwitched: {
+                                        root.popup = "";
+                                        root.run("loginctl lock-session");
+                                    }
+                                }
+                                NotchTile {
+                                    width: tiles.wide
+                                    more: true
+                                    icon: on ? "\u{f00af}" : "\u{f00b2}"
+                                    name: "Bluetooth"
+                                    detail: !root.bluetooth ? "No adapter" : !on ? "Off" : root.headphones.length > 1 ? `${root.headphones.length} devices` : root.headphones[0]?.name ?? "Not connected"
+                                    on: root.bluetooth?.enabled ?? false
+                                    onOpened: root.popup = "bluetooth"
+                                    onSwitched: if (root.bluetooth) root.bluetooth.enabled = !root.bluetooth.enabled
+                                }
+                                NotchTile {
+                                    width: tiles.wide
+                                    icon: root.awake ? "\u{f0176}" : "\u{f06ca}"
+                                    name: "Keep awake"
+                                    detail: root.awake ? "On" : "Off"
+                                    on: root.awake
+                                    onSwitched: root.awake = !root.awake
+                                }
+                                NotchTile {
+                                    width: 56
+                                    icon: "\u{f0594}"
+                                    onSwitched: {
+                                        root.popup = "";
+                                        root.run("systemctl suspend");
+                                    }
                                 }
                             }
                             Loader {
+                                width: parent.width
                                 active: inner.visible
                                 sourceComponent: volumeView
                             }
+                            MediaCard {
+                                width: parent.width
+                            }
+                            Rectangle { // the newest notifications
+                                id: newest
+                                readonly property var list: root.notifications.list
+                                width: parent.width
+                                height: news.height + 20
+                                radius: 20
+                                color: "#14ffffff"
+                                Column {
+                                    id: news
+                                    x: 10
+                                    y: 8
+                                    width: parent.width - 20
+                                    spacing: 6
+                                    Item {
+                                        width: parent.width
+                                        height: 24
+                                        Label {
+                                            x: 6
+                                            height: parent.height
+                                            text: "Notifications"
+                                            font.pixelSize: 13
+                                            font.bold: true
+                                        }
+                                        Label {
+                                            visible: newest.list.length > 0
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 6
+                                            height: parent.height
+                                            text: newest.list.length > 2 ? `Show all ${newest.list.length}` : "Show"
+                                            color: overNews.containsMouse ? "#ffffff" : "#99ffffff"
+                                            font.pixelSize: 12
+                                            Hover {
+                                                id: overNews
+                                                onClicked: root.popup = "notifications"
+                                            }
+                                        }
+                                    }
+                                    Label {
+                                        visible: newest.list.length === 0
+                                        width: parent.width
+                                        height: 30
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: "You're all caught up"
+                                        color: "#66ffffff"
+                                        font.pixelSize: 13
+                                    }
+                                    Repeater {
+                                        model: inner.visible ? newest.list.slice(0, 2) : []
+                                        NotificationCard {
+                                            required property var modelData
+                                            width: news.width
+                                            height: implicitHeight
+                                            item: modelData
+                                            notifications: root.notifications
+                                            now: clock.date
+                                            lines: 1
+                                            onOpened: root.popup = ""
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    NotchPage {
+                        id: month
+                        current: window.page === "calendar"
+                        width: 294
+                        height: 276
+                        Loader {
+                            active: inner.visible
+                            sourceComponent: calendar
+                        }
+                    }
+                    BluetoothList {
+                        id: devices
+                        current: window.page === "bluetooth"
+                        onAdd: {
+                            root.popup = "";
+                            root.run("blueman-manager");
                         }
                     }
                     NotchPage {
@@ -708,101 +866,115 @@ Scope {
     Component {
         id: volumeView
 
-        Column {
-            width: 320
-            spacing: 8
-
-            Row {
-                spacing: 6
-                Rectangle {
-                    width: 36
-                    height: 36
-                    radius: 12
-                    color: mute.containsMouse ? "#33ffffff" : "#1affffff"
-                    Glyph {
-                        anchors.centerIn: parent
-                        text: root.volumeIcon
-                    }
-                    Hover {
-                        id: mute
-                        onClicked: if (root.sink?.audio) root.sink.audio.muted = !root.sink.audio.muted
-                    }
-                }
-                MouseArea {
-                    id: slider
-                    width: 226
-                    height: 36
-                    readonly property real level: Math.min(1, root.volume)
-                    function follow(x) {
-                        root.setVolume((x - 9) / (width - 18));
-                    }
-                    onPressed: event => follow(event.x)
-                    onPositionChanged: event => follow(event.x)
-                    onWheel: event => root.setVolume(root.volume + (event.angleDelta.y > 0 ? 0.05 : -0.05))
-                    Rectangle {
-                        x: 9
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 18
-                        height: 8
-                        radius: 4
-                        color: "#33ffffff"
-                        Rectangle {
-                            width: parent.width * slider.level
-                            height: parent.height
-                            radius: 4
-                            color: root.muted ? "#73ffffff" : "#ffffff"
-                        }
-                    }
-                    Rectangle {
-                        x: slider.level * (parent.width - 18)
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 18
-                        height: 18
-                        radius: 9
-                        color: "#ffffff"
-                    }
-                }
-                Label {
-                    width: 46
-                    height: 36
-                    horizontalAlignment: Text.AlignRight
-                    text: root.muted ? "Muted" : `${Math.round(root.volume * 100)}%`
-                }
-            }
-            Rectangle {
-                visible: root.outputs.length > 1
-                width: parent.width
-                height: 1
-                color: "#26ffffff"
-            }
+        Rectangle {
+            id: sound
+            property bool choosing: false // which speakers to use
+            height: parts.height + 22
+            radius: 20
+            color: "#14ffffff"
             Column {
-                visible: root.outputs.length > 1
-                Repeater {
-                    model: root.outputs
-                    Rectangle {
-                        id: output
-                        required property var modelData
-                        width: 320
-                        height: 36
-                        radius: 11
-                        color: choose.containsMouse ? "#29ffffff" : "transparent"
+                id: parts
+                x: 14
+                y: 10
+                width: parent.width - 28
+                spacing: 6
+                Item {
+                    width: parent.width
+                    height: 22
+                    Label {
+                        height: parent.height
+                        text: "Sound"
+                        font.pixelSize: 13
+                        font.bold: true
+                    }
+                    Row {
+                        anchors.right: parent.right
+                        height: parent.height
+                        spacing: 4
                         Label {
-                            x: 10
-                            width: parent.width - 48
                             height: parent.height
-                            elide: Text.ElideRight
-                            text: root.outputName(output.modelData)
+                            text: root.muted ? "Muted" : `${Math.round(root.volume * 100)}%`
+                            color: "#99ffffff"
+                            font.pixelSize: 12
                         }
                         Glyph {
-                            visible: output.modelData === root.sink
-                            anchors.right: parent.right
-                            anchors.rightMargin: 12
+                            visible: root.outputs.length > 1
                             height: parent.height
-                            text: "\u{f012c}"
+                            text: sound.choosing ? "\u{f0140}" : "\u{f0142}"
+                            color: overMore.containsMouse ? "#ffffff" : "#99ffffff"
+                            Hover {
+                                id: overMore
+                                anchors.margins: -6
+                                onClicked: sound.choosing = !sound.choosing
+                            }
                         }
-                        Hover {
-                            id: choose
-                            onClicked: Pipewire.preferredDefaultAudioSink = output.modelData
+                    }
+                }
+                Rectangle {
+                    id: bar
+                    readonly property real level: Math.min(1, root.volume)
+                    width: parent.width
+                    height: 26
+                    radius: 13
+                    color: "#1fffffff"
+                    Rectangle {
+                        width: parent.height + (parent.width - parent.height) * bar.level
+                        height: parent.height
+                        radius: 13
+                        color: root.muted ? "#73ffffff" : "#ffffff"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        function follow(x) {
+                            root.setVolume((x - height) / (width - height));
+                        }
+                        onPressed: event => follow(event.x)
+                        onPositionChanged: event => follow(event.x)
+                        onWheel: event => root.setVolume(root.volume + (event.angleDelta.y > 0 ? 0.05 : -0.05))
+                    }
+                    Glyph { // mutes it
+                        width: 26
+                        height: parent.height
+                        text: root.volumeIcon
+                        color: "#08080c"
+                        font.pixelSize: 15
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: if (root.sink?.audio) root.sink.audio.muted = !root.sink.audio.muted
+                        }
+                    }
+                }
+                Column {
+                    visible: sound.choosing && root.outputs.length > 1
+                    width: parent.width
+                    Repeater {
+                        model: root.outputs
+                        Rectangle {
+                            id: output
+                            required property var modelData
+                            width: parent.width
+                            height: 34
+                            radius: 11
+                            color: choose.containsMouse ? "#29ffffff" : "transparent"
+                            Label {
+                                x: 10
+                                width: parent.width - 48
+                                height: parent.height
+                                elide: Text.ElideRight
+                                text: root.outputName(output.modelData)
+                                font.pixelSize: 13
+                            }
+                            Glyph {
+                                visible: output.modelData === root.sink
+                                anchors.right: parent.right
+                                anchors.rightMargin: 12
+                                height: parent.height
+                                text: "\u{f012c}"
+                            }
+                            Hover {
+                                id: choose
+                                onClicked: Pipewire.preferredDefaultAudioSink = output.modelData
+                            }
                         }
                     }
                 }
