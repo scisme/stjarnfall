@@ -1,5 +1,5 @@
-// The assistant: answers questions and carries out requests, from the corner of the screen or with Super+A. assistant-helper
-// talks to the language model on this computer and carries out what it picks; AssistantPage draws what the helper reports
+// The assistant: answers questions and carries out requests, from the corner of the screen or with Super+A. assistant-door
+// starts the assistant in its container and carries out what it picks; AssistantPage draws what the door reports
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -25,6 +25,7 @@ Scope {
 
     property bool busy: false
     property bool aside: false // out of the way while a picture is taken
+    property var past: [] // earlier questions and answers of this conversation, only kept here in memory
     property string question: ""
     property string answer: ""
     property string status: ""
@@ -47,17 +48,23 @@ Scope {
             helper.write(JSON.stringify(message) + "\n");
     }
     function clear() {
-        root.question = root.answer = root.status = "";
+        root.question = root.answer = root.status = root.keywords = "";
         root.found = [];
         root.sources = [];
         root.shown = 0;
         root.saw = root.asking = null;
         root.problem = false;
     }
+    function moveUp() { // what was said last becomes a part of the conversation so far. Pictures of the screen aren't kept
+        if (root.question)
+            root.past = [...root.past.slice(-19), { question: root.question, answer: root.answer || "Stopped", problem: root.problem, sources: root.sources, task: root.shown,
+                saw: root.saw ? { text: root.saw.text } : null, found: root.found, keywords: root.keywords }];
+        root.clear();
+    }
     function ask(text) {
         if (!text.trim() || root.busy || root.stage !== "ready")
             return;
-        root.clear();
+        root.moveUp();
         root.question = text.trim();
         root.busy = true;
         root.send({ do: "ask", text: root.question });
@@ -70,21 +77,23 @@ Scope {
         if (root.busy)
             root.send({ do: "stop" });
         root.clear();
+        root.past = [];
         root.send({ do: "new" });
     }
     function showTask(id) {
         const task = root.tasks.find(t => t.id === id);
         if (!task || root.busy || !task.answer)
             return;
-        root.clear();
+        root.past = root.past.filter(p => p.task !== id);
+        root.moveUp();
         root.shown = id;
         root.question = task.question;
         root.answer = task.answer;
         root.problem = task.stage === "problem";
         root.sources = task.sources;
     }
-    function openPage(address) { // in the user's own browser
-        root.send(root.shown ? { do: "task_page", id: root.shown, address: address } : { do: "page", address: address });
+    function openPage(address, task) { // in the user's own browser. task: the research it comes from, or 0
+        root.send(task ? { do: "task_page", id: task, address: address } : { do: "page", address: address });
         root.closed();
     }
     function setup() {
@@ -103,6 +112,12 @@ Scope {
         }
     }
 
+    Timer { // a conversation that was left alone is forgotten, here and by the assistant
+        interval: 600000
+        running: !root.open && !root.busy && root.question !== ""
+        onTriggered: root.restart()
+    }
+
     // Apps only take part in the interface for screen readers when it's on as they start. assistant-reader uses it
     Process {
         running: root.usable
@@ -110,7 +125,7 @@ Scope {
     }
     Process {
         id: helper
-        command: ["/usr/bin/python3", `${Quickshell.shellDir}/assistant-helper`]
+        command: ["/usr/bin/python3", `${Quickshell.shellDir}/assistant-door`]
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
@@ -118,7 +133,7 @@ Scope {
                 try {
                     news = JSON.parse(line);
                 } catch (error) {
-                    console.warn("assistant: unexpected answer from the helper");
+                    console.warn("assistant: unexpected answer from the door");
                     return;
                 }
                 switch (news.type) {

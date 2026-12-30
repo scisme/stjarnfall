@@ -10,7 +10,7 @@ ShellRoot {
         id: inbox
         apps: appList
         gaming: spaces.gaming
-        reading: notch.popup === "notifications"
+        reading: notch.reading
     }
     Bar {
         id: notch
