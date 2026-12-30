@@ -4,11 +4,14 @@ import QtQuick
 NotchPage {
     id: page
     required property var assistant
+    required property var herdr
     width: 500
     height: 42 + (body.height > 0 ? Math.min(body.height, 530) + 14 : 0)
     function start() {
         search.text = "";
         search.forceActiveFocus();
+        page.herdr.message = ""; // from the last time
+        agents.picked = -1;
         scroll.follow = true;
         scroll.toEnd();
     }
@@ -81,6 +84,10 @@ NotchPage {
                         page.assistant.picked = (page.assistant.picked + buttons - 1) % buttons;
                     else if (enter && !event.isAutoRepeat)
                         page.assistant.reply(page.assistant.picked > 0, page.assistant.picked === 2);
+                } else if ([Qt.Key_Up, Qt.Key_Down].includes(event.key) && agents.visible && agents.whole) {
+                    agents.move(event.key === Qt.Key_Up ? -1 : 1);
+                } else if (enter && agents.picked >= 0 && !text.trim()) {
+                    page.herdr.show(page.herdr.agents[agents.picked]);
                 } else if (enter) {
                     page.write();
                 } else if ([Qt.Key_PageUp, Qt.Key_PageDown].includes(event.key)) {
@@ -252,6 +259,13 @@ NotchPage {
                 keywords: page.assistant.keywords
                 asking: page.assistant.asking
                 status: page.assistant.busy ? page.assistant.status : ""
+            }
+
+            HerdrAgents {
+                id: agents
+                width: parent.width
+                herdr: page.herdr
+                talking: page.assistant.question !== ""
             }
 
             Column { // what is being looked into in the background

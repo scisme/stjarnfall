@@ -8,6 +8,7 @@ import Quickshell.Wayland
 Scope {
     id: root
     required property var assistant
+    required property var herdr
     property bool open: false
     property var onScreen: null
 
@@ -21,6 +22,12 @@ Scope {
         function onWanted() {
             if (!root.open)
                 root.toggle(Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]);
+        }
+    }
+    Connections {
+        target: root.herdr
+        function onShown() {
+            root.open = false;
         }
     }
     IpcHandler {
@@ -79,8 +86,9 @@ Scope {
                         easing.type: Easing.OutQuint
                     }
                 }
-                readonly property string news: root.assistant.installing || (root.assistant.running.length ? "Looking something up in the background" : "") // shown under the mouse
-                readonly property real restWidth: 46 + (news ? caption.implicitWidth + 14 : 4) * hover
+                readonly property string news: root.assistant.installing || (root.assistant.running.length ? "Looking something up in the background" : root.herdr.summary) // shown under the mouse
+                readonly property real agentsWidth: root.herdr.agents.length > 0 ? herd.width + 10 : 0
+                readonly property real restWidth: 46 + agentsWidth + (news ? caption.implicitWidth + 14 : 4) * hover
                 readonly property real restHeight: 40 + 4 * hover
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
@@ -104,9 +112,32 @@ Scope {
                     source: "file:///usr/share/icons/hicolor/scalable/places/stjarnfall-logo.svg"
                     opacity: Math.max(0, 1 - 3 * shape.opened) * (root.assistant.usable ? 1 : 0.5)
                 }
+                Row { // the agents in Herdr: how many are in the state that matters most
+                    id: herd
+                    x: 42
+                    y: parent.height - (shape.restHeight + height) / 2
+                    spacing: 5
+                    visible: root.herdr.agents.length > 0
+                    opacity: Math.max(0, 1 - 3 * shape.opened)
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "\u{f06a9}"
+                        color: root.herdr.looks[root.herdr.most].color
+                        font.family: "Symbols Nerd Font"
+                        font.pixelSize: 18
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.herdr.count
+                        color: root.herdr.looks[root.herdr.most].color
+                        font.family: "Noto Sans"
+                        font.pixelSize: 13
+                        font.bold: true
+                    }
+                }
                 Text {
                     id: caption
-                    x: 44
+                    x: 44 + shape.agentsWidth
                     y: parent.height - (shape.restHeight + height) / 2
                     opacity: shape.hover * Math.max(0, 1 - 3 * shape.opened)
                     text: shape.news
@@ -128,6 +159,7 @@ Scope {
                     id: page
                     current: window.open
                     assistant: root.assistant
+                    herdr: root.herdr
                     anchors.horizontalCenter: undefined
                     x: 20
                     y: parent.height - height - 20

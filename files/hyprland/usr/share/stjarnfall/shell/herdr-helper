@@ -1,0 +1,157 @@
+#!/usr/bin/python3
+"""Reports the coding agents that run in Herdr as lines of JSON, and goes to the one asked for.
+
+Herdr (https://herdr.dev) keeps terminals with agents running in the background. Each of its sessions has a socket file that takes
+one request per connection. Nothing is started here: without a running Herdr there is simply nothing to report.
+"""
+import glob
+import json
+import os
+import re
+import select
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr")
+# The desktop's own PATH may lack the places where Herdr is usually installed
+PLACES = os.pathsep.join([os.environ.get("PATH", ""), os.path.expanduser("~/.local/bin"), os.path.expanduser("~/.cargo/bin"), "/home/linuxbrew/.linuxbrew/bin"])
+ORDER = ["blocked", "done", "working", "idle", "unknown"]  # those that wait for the user come first
+PAUSE = 1.5  # seconds between two looks
+
+
+class Problem(Exception):
+    """Something to tell the user in plain words"""
+
+
+def sessions():
+    """The socket files by the name of their session. The usual one has no name."""
+    found = {"": os.path.join(CONFIG, "herdr.sock")}
+    for path in glob.glob(os.path.join(glob.escape(CONFIG), "sessions", "*", "herdr.sock")):
+        found[os.path.basename(os.path.dirname(path))] = path
+    return found
+
+
+def ask(path, method, **params):
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(2)
+        connection.connect(path)
+        connection.sendall(json.dumps({"id": "stjarnfall", "method": method, "params": params}).encode() + b"\n")
+        with connection.makefile("rb") as answers:
+            answer = json.loads(answers.readline())
+    if "error" in answer:
+        raise Problem(answer["error"].get("message") or "Herdr said no")
+    return answer["result"]
+
+
+def line(text):
+    """Programs choose their own titles, so only a short piece of plain text is kept."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text or "").split())[:200]
+
+
+def agents():
+    """Every agent, or None when Herdr isn't running."""
+    found, running = [], False
+    for session, path in sessions().items():
+        try:
+            now = ask(path, "session.snapshot")["snapshot"]
+            places = {w["workspace_id"]: line(w["label"]) for w in now["workspaces"]}
+            for a in now["agents"]:
+                status = a["agent_status"] if a["agent_status"] in ORDER else "unknown"
+                name = line(a.get("name") or a.get("display_agent") or a.get("agent")) or "Agent"
+                title = line(a.get("title") or a.get("terminal_title_stripped") or a.get("terminal_title"))
+                found.append({"session": session, "pane": a["pane_id"], "name": name, "title": "" if title == name else title, "status": status,
+                              "label": line((a.get("state_labels") or {}).get(status)), "place": places.get(a["workspace_id"], "")})
+            running = True
+        except (OSError, ValueError, KeyError, TypeError, Problem):
+            continue  # it isn't running, or is just starting or stopping
+    return sorted(found, key=lambda a: ORDER.index(a["status"])) if running else None
+
+
+def process(pid):
+    """Its parent, whether it is in a terminal, and its command."""
+    with open("/proc/%d/stat" % pid) as file:
+        fields = file.read().rpartition(")")[2].split()
+    with open("/proc/%d/cmdline" % pid, "rb") as file:
+        return int(fields[1]), fields[4] != "0", file.read().decode("utf-8", "replace").rstrip("\0").split("\0")
+
+
+def shows(command, session):
+    """Whether this command is Herdr's own window for the session, and not one of its other commands."""
+    if os.path.basename(command[0]) != "herdr":
+        return False
+    return command[1:] in ([["--session", session], ["--session=" + session], ["session", "attach", session]] if session else [[]])
+
+
+def window_of(session):
+    """The address of the window that shows this session, if one is open."""
+    windows = {w["pid"]: w["address"] for w in json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=3).stdout)}
+    for name in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            pid, terminal, command = process(int(name))
+            if not terminal or not shows(command, session):
+                continue
+            while pid > 1:
+                if pid in windows:
+                    return windows[pid]
+                pid = process(pid)[0]
+        except (OSError, ValueError, IndexError):  # it ended just now
+            continue
+    return None
+
+
+def dispatch(command):
+    answer = subprocess.run(["hyprctl", "dispatch", command], capture_output=True, text=True, timeout=3).stdout.strip()
+    if answer != "ok":
+        raise Problem("The window didn't open: %s" % answer[:100])
+
+
+def go_to(session, pane):
+    path = sessions().get(session)
+    if not path:
+        raise Problem("Herdr isn't running anymore")
+    ask(path, "agent.focus", target=pane)
+    window = window_of(session)
+    if window:
+        dispatch('hl.dsp.focus({ window = "address:%s" })' % window)
+        return
+    herdr = shutil.which("herdr", path=PLACES)
+    if not herdr:
+        raise Problem("The herdr command wasn't found")
+    if not re.fullmatch(r"[\w.@+-]*", session):
+        raise Problem("Open this session in a terminal, because its name has unusual characters")
+    command = ["kitty", herdr] + (["--session", session] if session else [])
+    dispatch("hl.dsp.exec_cmd(%s)" % json.dumps(shlex.join(command)))  # Hyprland starts it, so it isn't tied to the panel
+
+
+def main():
+    told, message, waiting = None, "", b""
+    while True:
+        found = agents()
+        news = {"running": found is not None, "agents": found or [], "message": message}
+        if news != told:
+            print(json.dumps(news), flush=True)
+            told = news
+        if not select.select([sys.stdin], [], [], PAUSE)[0]:
+            continue
+        data = os.read(sys.stdin.fileno(), 65536)
+        if not data:  # the panel is gone
+            return
+        *orders, waiting = (waiting + data).split(b"\n")
+        for order in orders:
+            message = ""
+            try:
+                wish = json.loads(order)
+                if wish["do"] == "open":
+                    go_to(wish["session"], wish["pane"])
+                    print(json.dumps({"opened": True}), flush=True)
+            except Problem as problem:
+                message = str(problem)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                message = "That didn't work. Herdr may have just stopped"
+
+
+if __name__ == "__main__":
+    main()
