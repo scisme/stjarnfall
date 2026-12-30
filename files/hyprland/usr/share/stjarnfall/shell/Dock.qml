@@ -516,14 +516,14 @@ Scope {
         readonly property var entries: {
             if (!id)
                 return [];
-            const list = windows.map(w => ({ text: w.title || root.apps.name(id), dot: w.activated, run: () => root.apps.focus(w) }));
+            const list = windows.map(w => ({ icon: "\u{f0614}", text: w.title || root.apps.name(id), dot: w.activated, run: () => root.apps.focus(w) }));
             if (list.length > 0)
                 list.push({ line: true });
             if (root.apps.entry(id))
-                list.push({ text: windows.length > 0 ? "New window" : "Open", run: () => root.apps.launch(id) });
+                list.push({ icon: windows.length > 0 ? "\u{f0415}" : "\u{f03cc}", text: windows.length > 0 ? "New window" : "Open", run: () => root.apps.launch(id) });
             if (windows.length > 0) {
                 list.push({ line: true });
-                list.push({ text: windows.length > 1 ? `Close all ${windows.length} windows` : "Close", run: () => windows.forEach(w => w.close()) });
+                list.push({ icon: "\u{f0156}", text: windows.length > 1 ? `Close all ${windows.length} windows` : "Close", run: () => windows.forEach(w => w.close()) });
             }
             return list;
         }
@@ -563,8 +563,17 @@ Scope {
                             color: "#26ffffff"
                         }
                         Text {
+                            x: 12
+                            height: parent.height
+                            verticalAlignment: Text.AlignVCenter
+                            text: parent.modelData.icon ?? ""
+                            color: parent.modelData.dot === true ? "#ffffff" : "#bfffffff"
+                            font.family: "Symbols Nerd Font"
+                            font.pixelSize: 15
+                        }
+                        Text {
                             anchors.fill: parent
-                            anchors.leftMargin: 12
+                            anchors.leftMargin: 36
                             anchors.rightMargin: 12
                             verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight

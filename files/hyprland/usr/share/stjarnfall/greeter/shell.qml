@@ -245,13 +245,21 @@ ShellRoot {
                                 Rectangle {
                                     required property var modelData
                                     required property int index
-                                    width: who.implicitWidth + 22
+                                    width: who.implicitWidth + 42
                                     height: 28
                                     radius: 14
                                     color: index === root.chosen ? "#ffffff" : pick.containsMouse ? "#33ffffff" : "#1affffff"
+                                    Glyph {
+                                        x: 11
+                                        height: parent.height
+                                        text: "\u{f0004}"
+                                        color: who.color
+                                        font.pixelSize: 14
+                                    }
                                     Label {
                                         id: who
-                                        anchors.centerIn: parent
+                                        x: 31
+                                        anchors.verticalCenter: parent.verticalCenter
                                         text: parent.modelData.name
                                         color: parent.index === root.chosen ? "#08080c" : "#ffffff"
                                         font.pixelSize: 13
@@ -273,8 +281,15 @@ ShellRoot {
                             border.width: 1
                             border.color: field.activeFocus ? "#80ffffff" : "#33ffffff"
                             opacity: root.busy ? 0.6 : 1
+                            Glyph {
+                                x: 16
+                                height: parent.height
+                                text: root.secret ? "\u{f033e}" : "\u{f030c}"
+                                color: "#99ffffff"
+                                font.pixelSize: 17
+                            }
                             Label {
-                                x: 18
+                                x: 44
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: field.text === ""
                                 text: root.busy ? "Logging in…" : root.question || "Password"
@@ -283,8 +298,8 @@ ShellRoot {
                             }
                             TextInput {
                                 id: field
-                                x: 18
-                                width: parent.width - 74
+                                x: 44
+                                width: parent.width - 100
                                 height: parent.height
                                 focus: true
                                 clip: true

@@ -25,6 +25,10 @@ Scope {
         root.open = false;
         Hyprland.dispatch(`hl.dsp.exec_cmd("cliphist decode ${item.id} | wl-copy")`); // the number only, never the text
     }
+    function icon(item) { // a picture, a link, a color or text
+        return item.image ? "\u{f02e9}" : /^(https?:\/\/|www\.)\S+$/i.test(item.text) ? "\u{f0339}"
+            : /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(item.text) ? "\u{f03d8}" : "\u{f0219}";
+    }
     function found(text) {
         const wanted = text.trim().toLowerCase();
         return wanted ? root.items.filter(i => i.text.toLowerCase().includes(wanted)) : root.items;
@@ -152,7 +156,7 @@ Scope {
                     Text {
                         x: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        text: row.modelData.image ? "\u{f02e9}" : "\u{f0219}"
+                        text: root.icon(row.modelData)
                         color: "#99ffffff"
                         font.family: "Symbols Nerd Font"
                         font.pixelSize: 17
@@ -177,13 +181,11 @@ Scope {
                     }
                 }
             }
-            Text {
+            Nothing {
                 anchors.centerIn: list
                 visible: list.count === 0
+                icon: search.text === "" ? "\u{f014c}" : "\u{f0980}"
                 text: search.text === "" ? "Nothing copied yet" : "Nothing found"
-                color: "#80ffffff"
-                font.family: "Noto Sans"
-                font.pixelSize: 14
             }
         }
     }

@@ -193,8 +193,15 @@ Item {
             color: "#1affffff"
             border.width: 1
             border.color: "#40ffffff"
-            Label {
+            Glyph {
                 x: 14
+                height: parent.height
+                text: "\u{f033e}"
+                color: "#99ffffff"
+                font.pixelSize: 16
+            }
+            Label {
+                x: 40
                 height: parent.height
                 visible: password.text === ""
                 text: "Password"
@@ -202,8 +209,8 @@ Item {
             }
             TextInput {
                 id: password
-                x: 14
-                width: parent.width - 28
+                x: 40
+                width: parent.width - 54
                 height: parent.height
                 clip: true
                 verticalAlignment: TextInput.AlignVCenter

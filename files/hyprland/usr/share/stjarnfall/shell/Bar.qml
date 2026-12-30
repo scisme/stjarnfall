@@ -121,6 +121,12 @@ Scope {
         return screen ? `${screen[1]} (screen)` : text.replace(/ (Analog|Digital) (Stereo|Surround).*$/, "");
     }
 
+    function outputIcon(node) {
+        const text = `${node.name} ${node.description} ${node.nickname}`;
+        return /head(phone|set)|earbuds|airpods/i.test(text) ? "\u{f02cb}" : /^bluez/.test(node.name) ? "\u{f00af}" // headphones, Bluetooth
+            : /hdmi|displayport/i.test(text) ? "\u{f0379}" : "\u{f04c3}"; // a screen, a speaker
+    }
+
     component Label: Text {
         color: "#ffffff"
         textFormat: Text.PlainText
@@ -512,14 +518,12 @@ Scope {
                                 }
                             }
                         }
-                        Label {
-                            y: 54
-                            width: parent.width
-                            height: grid.cellHeight
-                            horizontalAlignment: Text.AlignHCenter
+                        Nothing {
+                            y: 54 + (grid.cellHeight - height) / 2
+                            anchors.horizontalCenter: parent.horizontalCenter
                             visible: mainPage.searching && grid.count === 0
+                            icon: "\u{f0980}"
                             text: "Nothing found"
-                            color: "#80ffffff"
                         }
 
                         Loader {
@@ -786,9 +790,15 @@ Scope {
                         height: 36
                         radius: 11
                         color: choose.containsMouse ? "#29ffffff" : "transparent"
-                        Label {
+                        Glyph {
                             x: 10
-                            width: parent.width - 48
+                            height: parent.height
+                            text: root.outputIcon(output.modelData)
+                            color: "#bfffffff"
+                        }
+                        Label {
+                            x: 38
+                            width: parent.width - 76
                             height: parent.height
                             elide: Text.ElideRight
                             text: root.outputName(output.modelData)

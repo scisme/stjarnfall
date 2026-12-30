@@ -17,23 +17,39 @@ NotchPage {
         font.family: "Noto Sans"
         font.pixelSize: 14
     }
+    component Glyph: Text {
+        color: "#ffffff"
+        font.family: "Symbols Nerd Font"
+        font.pixelSize: 15
+    }
     component Button: Rectangle {
         id: button
+        property string icon
         property string text
         property bool strong: false
         property bool picked: false
         signal clicked
-        width: caption.implicitWidth + 32
+        width: caption.width + 32
         height: 34
         radius: 11
         color: strong ? (over.containsMouse ? "#ffffff" : "#e6ffffff") : over.containsMouse ? "#33ffffff" : "#1affffff"
         border.width: picked ? 2 : 0
         border.color: strong ? "#8c9fb4ff" : "#b3ffffff"
-        Label {
+        Row {
             id: caption
             anchors.centerIn: parent
-            text: button.text
-            color: button.strong ? "#08080c" : "#ffffff"
+            spacing: 7
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: button.icon !== ""
+                text: button.icon
+                color: button.strong ? "#08080c" : "#ffffff"
+            }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                text: button.text
+                color: button.strong ? "#08080c" : "#ffffff"
+            }
         }
         MouseArea {
             id: over
@@ -170,6 +186,7 @@ NotchPage {
             Button {
                 visible: page.assistant.stage === "setup" && (["problem", ""].includes(page.assistant.install) || page.assistant.installText.includes("data limit"))
                 strong: true
+                icon: page.assistant.install === "problem" ? "\u{f0450}" : "\u{f01da}"
                 text: page.assistant.install === "waiting" ? "Download anyway" : page.assistant.install === "problem" ? "Try again" : "Install"
                 onClicked: page.assistant.setup()
             }
@@ -179,8 +196,14 @@ NotchPage {
                 model: page.assistant.stage === "ready" && !page.assistant.question && !page.assistant.busy && !page.assistant.answer ? page.assistant.examples : []
                 Label {
                     required property string modelData
+                    leftPadding: 24
                     text: modelData
                     color: hint.containsMouse ? "#ffffff" : "#80ffffff"
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "\u{f0674}"
+                        color: parent.color
+                    }
                     MouseArea {
                         id: hint
                         anchors.fill: parent
@@ -248,12 +271,19 @@ NotchPage {
                     Label {
                         id: source
                         required property var modelData
+                        leftPadding: 21
                         width: Math.min(implicitWidth, body.width)
                         elide: Text.ElideRight
                         maximumLineCount: 1
                         text: modelData.title && modelData.title !== modelData.site ? `${modelData.site}  ·  ${modelData.title}` : modelData.site
                         color: visit.containsMouse ? "#ffffff" : "#99b4c4ff"
                         font.pixelSize: 12
+                        Glyph {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\u{f059f}"
+                            color: source.color
+                            font.pixelSize: 14
+                        }
                         MouseArea {
                             id: visit
                             anchors.fill: parent
@@ -294,7 +324,17 @@ NotchPage {
                             color: "#80ffffff"
                             font.pixelSize: 12
                         }
+                        Glyph {
+                            anchors.right: installed.left
+                            anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: installed.text !== ""
+                            text: row.modelData.installed ? "\u{f05e0}" : "\u{f03cc}"
+                            color: "#99ffffff"
+                            font.pixelSize: 14
+                        }
                         Label {
+                            id: installed
                             anchors.right: parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
@@ -315,11 +355,17 @@ NotchPage {
                 }
                 Label {
                     x: 10
+                    leftPadding: 23
                     height: 30
                     verticalAlignment: Text.AlignVCenter
                     text: "Show more in Bazaar"
                     color: more.containsMouse ? "#ffffff" : "#99ffffff"
                     font.pixelSize: 13
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "\u{f04dc}"
+                        color: parent.color
+                    }
                     MouseArea {
                         id: more
                         anchors.fill: parent
@@ -353,11 +399,13 @@ NotchPage {
                 Row {
                     spacing: 8
                     Button {
+                        icon: "\u{f0156}"
                         text: "Cancel"
                         picked: page.assistant.picked === 0
                         onClicked: page.assistant.reply(false)
                     }
                     Button {
+                        icon: "\u{f012c}"
                         text: page.assistant.asking?.button ?? ""
                         strong: true
                         picked: page.assistant.picked === 1
@@ -430,12 +478,12 @@ NotchPage {
                                     required property var modelData
                                     readonly property bool finished: modelData.stage === "done"
                                     spacing: 8
-                                    Rectangle {
+                                    Glyph {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: 6
-                                        height: 6
-                                        radius: 3
-                                        color: part.finished ? "#b4c4ff" : part.modelData.stage === "problem" ? "#ff8fa3" : "#40ffffff"
+                                        width: 14
+                                        text: part.finished ? "\u{f05e0}" : part.modelData.stage === "problem" ? "\u{f0028}" : "\u{f0996}"
+                                        color: part.finished ? "#b4c4ff" : part.modelData.stage === "problem" ? "#ff8fa3" : "#66ffffff"
+                                        font.pixelSize: 14
                                     }
                                     Label {
                                         width: Math.min(implicitWidth, 270)

@@ -26,7 +26,7 @@ NotchPage {
         spacing: 6
         Repeater {
             model: [{ name: "Silent", icon: page.notifications.silent ? "\u{f009b}" : "\u{f009a}", on: page.notifications.silent },
-                { name: "Clear all", icon: "\u{f0156}", on: false }]
+                { name: "Clear all", icon: "\u{f039f}", on: false }]
             Rectangle {
                 id: button
                 required property var modelData
@@ -71,17 +71,12 @@ NotchPage {
             }
         }
     }
-    Text {
-        y: 42
-        width: parent.width
-        height: 90
+    Nothing {
+        y: 42 + (90 - height) / 2
+        anchors.horizontalCenter: parent.horizontalCenter
         visible: page.notifications.list.length === 0
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
+        icon: "\u{f11e6}"
         text: "Nothing new"
-        color: "#80ffffff"
-        font.family: "Noto Sans"
-        font.pixelSize: 14
     }
     ListView {
         id: list
