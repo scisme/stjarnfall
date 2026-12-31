@@ -40,6 +40,10 @@ ROOT = os.path.join(RUNTIME, "stjarnfall-assistant-root")  # the empty folders t
 SERVICE = "stjarnfall-assistant.service"
 SPEAKER = "@DEFAULT_AUDIO_SINK@"
 APP_ID = re.compile(r"^[A-Za-z_][\w-]*(\.[\w-]+){2,}$")
+BREW = "/home/linuxbrew/.linuxbrew/bin/brew"
+BREW_NAME = re.compile(r"^[a-z0-9][a-z0-9+._@-]*$")  # without a slash, so only from Homebrew itself and not from other people's collections
+# What a cask may consist of. Most of the others need macOS
+CASK_PARTS = {"binary", "font", "manpage", "bash_completion", "fish_completion", "zsh_completion", "generated_completion", "uninstall", "zap"}
 # Windows that are never photographed
 SECRET = re.compile(r"bitwarden|keepass|1password|proton.?pass|enpass|dashlane|lastpass|seahorse|pinentry|polkit", re.I)
 
@@ -61,7 +65,11 @@ TOOLS = [
     tool("open_app_store", "Open the app store Bazaar with a search.", ["keywords"], keywords=TEXT),
     tool("install_app", "Install an app from Flathub.", ["app_id"],
          app_id={**TEXT, "description": "The ID from search_apps, such as org.gimp.GIMP"}),
-    tool("remove_app", "Uninstall an app.", ["name"], name=TEXT),
+    tool("search_tools", "Search Homebrew for commands for the terminal, developer tools and fonts that can be installed.", ["keywords"],
+         keywords={**TEXT, "description": "One to three English keywords, or a name, such as: disk usage"}),
+    tool("install_tool", "Install a command, developer tool or font from Homebrew.", ["name"],
+         name={**TEXT, "description": "The name in Homebrew, such as ripgrep"}),
+    tool("remove_app", "Uninstall an app, or something from Homebrew.", ["name"], name=TEXT),
     tool("open_app", "Open an installed app.", ["name"], name=TEXT),
     tool("set_volume", "Set the sound volume, or mute and unmute.",
          percent={"type": "integer", "minimum": 0, "maximum": 100}, muted={"type": "boolean"}),
@@ -178,6 +186,29 @@ def launch(*command):
 def fetch(url, data=None, headers=None, method=None):
     request = urllib.request.Request(url, data, {"User-Agent": "stjarnfall-assistant", **(headers or {})}, method=method)
     return urllib.request.urlopen(request, timeout=20)
+
+
+def brew(*command, timeout=120):
+    if not os.path.exists(BREW):
+        raise Problem("Homebrew is not on this computer")
+    return run("env", "HOMEBREW_NO_ANALYTICS=1", "HOMEBREW_NO_ENV_HINTS=1", "HOMEBREW_NO_COLOR=1", "HOMEBREW_NO_ASK=1", BREW, *command, timeout=timeout)
+
+
+def brew_info(names, kind):
+    """What Homebrew knows about these, for those that can be installed here. kind: formula or cask"""
+    if not names:
+        return []
+    found = []
+    for it in json.loads(brew("info", "--json=v2", "--" + kind, *names))["formulae" if kind == "formula" else "casks"]:
+        if kind == "formula":
+            ready = it["tap"] == "homebrew/core" and {"x86_64_linux" if os.uname().machine == "x86_64" else "arm64_linux", "all"} & \
+                set(((it.get("bottle") or {}).get("stable") or {}).get("files") or {})  # already built, so nothing has to be compiled here
+        else:
+            ready = it["tap"] == "homebrew/cask" and "macos" not in (it.get("depends_on") or {}) and \
+                all(set(part) & CASK_PARTS for part in it.get("artifacts") or [{}])
+        if ready and not it.get("disabled"):
+            found.append({"name": it["name" if kind == "formula" else "token"], "summary": it.get("desc") or "", "kind": kind, "installed": bool(it.get("installed"))})
+    return found
 
 
 def size(count):
@@ -573,6 +604,12 @@ class Assistant:
             lines.append("Apps: %d updates: %s" % (len(names), ", ".join(names[:30])) if names else "Apps: all up to date")
         except Problem as problem:
             lines.append("Apps: could not check (%s)" % problem)
+        if os.path.exists(BREW):
+            try:
+                names = brew("outdated", "--quiet").split()
+                lines.append("Homebrew: %d updates: %s" % (len(names), ", ".join(names[:30])) if names else "Homebrew: all up to date")
+            except Problem as problem:
+                lines.append("Homebrew: could not check (%s)" % problem)
         return "\n".join(lines)
 
     def system_update(self):
@@ -624,7 +661,7 @@ class Assistant:
         found = [{"id": h["app_id"], "name": h["name"], "summary": h.get("summary") or "", "installed": h["app_id"] in installed}
                  for h in hits if APP_ID.match(h.get("app_id") or "") and h.get("type") in (None, "desktop-application", "desktop")][:6]
         if not found:
-            return "No apps found. Try other or fewer keywords."
+            return "No apps found. Try other or fewer keywords, or search_tools if it's a command or a font."
         send("apps", apps=found, keywords=keywords)
         return "The user now sees these apps as a list, so don't repeat it. Say in a sentence or two which one fits best and why.\n" + \
             "\n".join("%s (%s)%s: %s" % (a["name"], a["id"], " [installed]" if a["installed"] else "", a["summary"][:120]) for a in found)
@@ -651,16 +688,91 @@ class Assistant:
         run("flatpak", "install", "--system", "--noninteractive", "-y", "flathub", app_id, timeout=3600)
         return "%s is installed" % name
 
+    def do_search_tools(self, keywords):
+        words = re.findall(r"[a-z0-9]+", str(keywords).lower())[:5]
+        if not words:
+            raise Problem("There are no keywords")
+        send("status", text="Searching Homebrew")  # in its list on this computer, so the words aren't sent anywhere
+        near = {"formula": {}, "cask": {}}
+        for kind, names in near.items():
+            for more in ((), ("--desc",)):  # in the names, and then in the descriptions
+                try:
+                    lines = brew("search", "--" + kind, *more, "/(?i)%s/" % "|".join(words)).splitlines()
+                except Problem as problem:
+                    if "found for" not in str(problem):
+                        raise
+                    continue
+                names.update((name, summary) for name, _, summary in (line.partition(": ") for line in lines) if BREW_NAME.match(name))
+
+        def score(name, summary):
+            text = (name + " " + summary).lower()
+            fits = sum(2 if re.search(r"\b%s" % re.escape(w), text) else 1 for w in words if w in text)
+            return name in ("-".join(words), "".join(words)), fits, self.liked(name)
+        order = {name: score(name, summary) for names in near.values() for name, summary in names.items()}
+        found = [it for kind, names in near.items() for it in brew_info(sorted(names, key=order.get, reverse=True)[:15], kind)]
+        found = sorted(found, key=lambda it: order.get(it["name"], (False, 0, 0)), reverse=True)[:6]
+        if not found:
+            return "Nothing found in Homebrew. Try other or fewer keywords, or search_apps if it's an app with a window."
+        return "The user doesn't see this list. Say in a sentence or two which one fits best and why, and offer to install it for them.\n" + \
+            "\n".join("%s%s: %s" % (it["name"], " [installed]" if it["installed"] else "", it["summary"][:120]) for it in found)
+
+    popular = None
+
+    def liked(self, name):
+        """How often Homebrew's users install it, from a list that is the same for everyone."""
+        if Assistant.popular is None:
+            Assistant.popular = {}
+            with contextlib.suppress(OSError, ValueError, KeyError):
+                with fetch("https://formulae.brew.sh/api/analytics/install-on-request/30d.json") as answer:
+                    Assistant.popular = {it["formula"]: int(it["count"].replace(",", "")) for it in json.load(answer)["items"]}
+        return self.popular.get(name, 0)
+
+    def do_install_tool(self, name):
+        name = str(name).strip().lower()
+        if not BREW_NAME.match(name):
+            raise Problem("That isn't a name in Homebrew. Use search_tools first.")
+        send("status", text="Looking it up in Homebrew")
+        found = []
+        for kind in ("formula", "cask"):
+            with contextlib.suppress(Problem):
+                found = found or brew_info([name], kind)
+        if not found:
+            raise Problem("Homebrew has nothing by that name that works on this computer. Use search_tools, or search_apps if it's an app with a window.")
+        tool = found[0]
+        if tool["installed"]:
+            return "%s is already installed. %s" % (tool["name"], self.commands_of(tool))
+        self.confirm("Install %s?\n%s\nFrom Homebrew" % (tool["name"], tool["summary"][:150]), "Install")
+        send("status", text="Installing %s" % tool["name"])
+        brew("install", "--" + tool["kind"], tool["name"], timeout=3600)
+        return "%s is installed. %s" % (tool["name"], self.commands_of(tool))
+
+    @staticmethod
+    def commands_of(tool):
+        """How to start it, because the command often has another name."""
+        files = brew("list", "--" + tool["kind"], tool["name"]).splitlines()
+        names = sorted({os.path.basename(f.split(" (")[0]) for f in files if re.search(r"/s?bin/[^/]+$", f.split(" (")[0])})
+        if not names:
+            return ""
+        return "It has no window: it is used in a terminal, with the command %s" % ", ".join(names[:8])
+
     def do_remove_app(self, name):
         rows = [r.split("\t") for r in run("flatpak", "list", "--app", "--columns=application,name").splitlines()]
         apps = {r[1]: r[0] for r in rows if len(r) == 2}
-        match = self.closest(name, {**{i: i for i in apps.values()}, **apps})
+        tools = {}
+        if os.path.exists(BREW):
+            tools = {**{n: "cask" for n in brew("list", "--cask", "-1").split()}, **{n: "formula" for n in brew("leaves", "--installed-on-request").split()}}
+        match = self.closest(name, {**{n: n for n in tools}, **{i: i for i in apps.values()}, **apps})
         if not match:
             built_in = self.closest(name, {a["name"]: a["id"] for a in self.apps})
             if built_in:
                 raise Problem("%s is installed, but it is a part of the system and can't be removed" % built_in[0])
             raise Problem("No installed app is called that")
         app_id = match[1]
+        if app_id in tools:
+            self.confirm("Remove %s?\nFrom Homebrew. Its settings and files are kept" % app_id, "Remove")
+            send("status", text="Removing %s" % app_id)
+            brew("uninstall", "--" + tools[app_id], app_id, timeout=600)
+            return "%s is removed. Its settings and files are kept." % app_id
         title = next(n for n, i in apps.items() if i == app_id)
         self.confirm("Remove %s?\n%s. Its settings and files are kept" % (title, app_id), "Remove")
         send("status", text="Removing %s" % title)
