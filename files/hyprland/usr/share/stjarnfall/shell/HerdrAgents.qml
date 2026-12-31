@@ -1,15 +1,17 @@
-// The coding agents that run in Herdr, in the assistant's page. A click on one goes to its terminal.
-// During a conversation the list folds into one line, until that is clicked
+// The list of coding agents that run in Herdr. A click on one goes to its terminal.
+// In the assistant's page it folds into one line during a conversation, until that is clicked
 import QtQuick
 
 Column {
     id: list
     required property var herdr
     required property bool talking
+    property bool alone: false // on a page of its own, which has a title already
+    property int most: 6 // rows
     property var unfolded: null // what the user chose, or null
     property int picked: -1 // with the arrow keys
     readonly property bool whole: unfolded ?? !talking
-    readonly property int rows: Math.min(6, herdr.agents.length) // the rest is in Herdr itself
+    readonly property int rows: Math.min(most, herdr.agents.length) // the rest is in Herdr itself
     onRowsChanged: picked = Math.min(picked, rows - 1)
     onWholeChanged: picked = -1
     onTalkingChanged: unfolded = null
@@ -34,6 +36,7 @@ Column {
     }
 
     Rectangle {
+        visible: !list.alone
         width: parent.width
         height: 32
         radius: 11

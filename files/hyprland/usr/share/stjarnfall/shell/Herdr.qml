@@ -1,4 +1,4 @@
-// The coding agents that run in Herdr, for the assistant's page and its corner. herdr-helper asks Herdr about them
+// The coding agents that run in Herdr, for the corner. herdr-helper asks Herdr about them
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -6,6 +6,7 @@ import Quickshell.Io
 Scope {
     id: root
     property var agents: [] // those that wait for the user come first. Empty when Herdr isn't running
+    property bool running: false // Herdr itself
     property string message: "" // why going to one didn't work
     signal shown // an agent's window is in front now
 
@@ -26,6 +27,10 @@ Scope {
             helper.write(JSON.stringify({ do: "open", session: agent.session, pane: agent.pane }) + "\n");
     }
 
+    function start() { // its window, which starts it too
+        helper.write(JSON.stringify({ do: "start" }) + "\n");
+    }
+
     Process {
         id: helper
         running: true
@@ -40,6 +45,7 @@ Scope {
                     } else {
                         root.message = news.message;
                         root.agents = news.agents;
+                        root.running = news.running;
                     }
                 } catch (error) {
                     console.warn("herdr: unexpected answer from the helper");
@@ -48,6 +54,7 @@ Scope {
         }
         onExited: {
             root.agents = [];
+            root.running = false;
             again.start();
         }
     }

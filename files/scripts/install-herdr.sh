@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Herdr keeps terminals with coding agents running in the background. The assistant's panel shows them, see herdr-helper.
+# Herdr keeps terminals with coding agents running in the background. The corner of the screen shows them, see herdr-helper.
 # To update it: change the version, and take the new checksum from the release page. "herdr update" can't do it on the computer
 set -euo pipefail
 

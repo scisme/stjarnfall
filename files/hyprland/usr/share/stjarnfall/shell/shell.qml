@@ -1,4 +1,5 @@
-// Stjärnfall desktop parts: the notch, the dock, the clipboard history, the assistant with the agents in Herdr, and the workspaces
+// Stjärnfall desktop parts: the notch, the dock, the clipboard history, the agents in Herdr and the workspaces.
+// The assistant is set aside for now: Assistant.qml and AssistantCorner.qml aren't used
 import QtQuick
 import Quickshell
 
@@ -37,19 +38,11 @@ ShellRoot {
             spaces.open = corner.open = false;
         }
     }
-    Assistant {
-        id: helper
-        apps: appList
-        notifications: inbox
-        open: corner.open
-        onClosed: corner.open = false
-    }
     Herdr {
         id: agents
     }
-    AssistantCorner {
+    AgentsCorner {
         id: corner
-        assistant: helper
         herdr: agents
         onOpenChanged: if (open) {
             notch.popup = "";

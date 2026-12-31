@@ -2,7 +2,7 @@
 """Reports the coding agents that run in Herdr as lines of JSON, and goes to the one asked for.
 
 Herdr (https://herdr.dev) keeps terminals with agents running in the background. Each of its sessions has a socket file that takes
-one request per connection. Nothing is started here: without a running Herdr there is simply nothing to report.
+one request per connection. Herdr is only started when the user asks for its window.
 """
 import glob
 import json
@@ -108,11 +108,8 @@ def dispatch(command):
         raise Problem("The window didn't open: %s" % answer[:100])
 
 
-def go_to(session, pane):
-    path = sessions().get(session)
-    if not path:
-        raise Problem("Herdr isn't running anymore")
-    ask(path, "agent.focus", target=pane)
+def show(session):
+    """Brings the window with this session to the front, or opens one. Herdr starts with it when it isn't running yet."""
     window = window_of(session)
     if window:
         dispatch('hl.dsp.focus({ window = "address:%s" })' % window)
@@ -124,6 +121,14 @@ def go_to(session, pane):
         raise Problem("Open this session in a terminal, because its name has unusual characters")
     command = ["kitty", herdr] + (["--session", session] if session else [])
     dispatch("hl.dsp.exec_cmd(%s)" % json.dumps(shlex.join(command)))  # Hyprland starts it, so it isn't tied to the panel
+
+
+def go_to(session, pane):
+    path = sessions().get(session)
+    if not path:
+        raise Problem("Herdr isn't running anymore")
+    ask(path, "agent.focus", target=pane)
+    show(session)
 
 
 def main():
@@ -146,7 +151,9 @@ def main():
                 wish = json.loads(order)
                 if wish["do"] == "open":
                     go_to(wish["session"], wish["pane"])
-                    print(json.dumps({"opened": True}), flush=True)
+                elif wish["do"] == "start":
+                    show("")
+                print(json.dumps({"opened": True}), flush=True)
             except Problem as problem:
                 message = str(problem)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
