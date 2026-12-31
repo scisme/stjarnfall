@@ -1,0 +1,9 @@
+# Hermes uses the language model on this computer. "hermes model" changes that
+model:
+  default: local
+  provider: custom
+  base_url: http://127.0.0.1:4119/v1
+  api_key: local # it needs no password, but Hermes wants something here
+  context_length: 65536
+updates:
+  check: false # it comes with the system's updates

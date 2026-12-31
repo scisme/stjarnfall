@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-"""Installs the assistant's language model in the background, started by stjarnfall-assistant-setup.service at every login.
+"""Installs the language model for the assistant, OpenCode and Hermes in the background, started by stjarnfall-assistant-setup.service at every login.
 
 Picks the biggest model in models.json that fits the graphics card, downloads it, checks it and removes the one it
 replaces. An older model keeps working until then. It waits while a game is in use, and on connections with a data limit.
-The assistant's corner reads how far it is from the file in STATE.
+How far it is is in the file STATE.
 """
 import glob
 import hashlib
@@ -45,7 +45,7 @@ def tell(stage, part=0, **more):
 
 
 def notify(title, text):
-    subprocess.run(["notify-send", "--app-name=Assistant", "--icon=stjarnfall-logo", title, text], capture_output=True)
+    subprocess.run(["notify-send", "--app-name=Local AI model", "--icon=stjarnfall-logo", title, text], capture_output=True)
 
 
 def output(*command):
@@ -91,13 +91,15 @@ class Setup:
         self.model = choose(wanted["models"], memory)
         # Several conversations at once, so background research doesn't hold up questions. Needs 2.5 GB more with the largest model
         places = 4 if memory >= 15 else 1
+        # Agents such as OpenCode and Hermes need a lot of room for one conversation, next to the assistant's own
+        context, longest = (98304, 65536) if memory >= 15 else (16384, 16384)
         self.files = [self.model["eyes"], self.model["model"]]
         self.total = self.image_size + sum(f["size"] for f in self.files)
         self.have = 0
         self.settings = "".join("%s=%s\n" % pair for pair in (
             ("IMAGE", self.image), ("NAME", self.model["name"]),
             ("MODEL", self.path(self.model["model"], "")), ("EYES", self.path(self.model["eyes"], "")),
-            ("CONTEXT", 16384 * places), ("PLACES", places)))
+            ("CONTEXT", context), ("PLACES", places), ("LONGEST", longest)))
 
     def path(self, file, folder=FOLDER):
         return os.path.join(folder, self.model["name"], file["file"])
@@ -126,7 +128,7 @@ class Setup:
         os.makedirs(os.path.join(FOLDER, self.model["name"]), exist_ok=True)
         left = sum(f["size"] for f in self.files if not self.there(f))
         if shutil.disk_usage(FOLDER).free < left + 5e9:
-            raise Problem("There isn't enough free disk space. The assistant needs %.0f GB." % ((left + 5e9) / 1e9))
+            raise Problem("There isn't enough free disk space. The local AI model needs %.0f GB." % ((left + 5e9) / 1e9))
         hold()
         self.have = 0
         self.tell("installing")
@@ -215,7 +217,7 @@ class Setup:
                 self.install()
                 self.tell("ready")
                 if first:
-                    notify("The assistant is ready", "Press Super+A, or click the star in the bottom left corner.")
+                    notify("The local AI model is ready", "OpenCode and Hermes can use it now.")
                 return
             except Wait as reason:
                 self.tell("waiting", text=str(reason))
@@ -223,6 +225,7 @@ class Setup:
                 damaged += 1
                 if "damaged" not in str(problem) or damaged > 1:  # once is bad luck
                     self.tell("problem", text=str(problem))
+                    notify("The local AI model couldn't be installed", str(problem))
                     return
                 pause = 0
             except OSError as error:

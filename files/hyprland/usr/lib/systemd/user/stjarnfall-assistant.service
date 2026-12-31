@@ -3,8 +3,9 @@ Description=Stjärnfall assistant's language model
 # Started by the assistant panel when it's needed, and stopped when a game opens
 
 [Service]
-# Which model and program, and how many conversations at once, written by assistant-setup. Each gets 16384 tokens
-Environment=CONTEXT=16384 PLACES=1
+# Which model and program, and how many conversations at once, written by assistant-setup. They share the room for CONTEXT tokens,
+# and one of them can have up to LONGEST: the assistant needs 16384, and agents such as OpenCode and Hermes 65536
+Environment=CONTEXT=16384 PLACES=1 LONGEST=16384
 EnvironmentFile=%h/.local/share/stjarnfall-assistant/chosen.env
 RuntimeDirectory=stjarnfall-assistant
 RuntimeDirectoryMode=0700
@@ -18,6 +19,6 @@ ExecStart=/usr/bin/podman run --rm --replace --name stjarnfall-assistant --pull=
     --no-healthcheck --read-only --tmpfs=/tmp --env=XDG_CACHE_HOME=/tmp --env=HOME=/tmp \
     --volume=%h/.local/share/stjarnfall-assistant:/models:ro --volume=%t/stjarnfall-assistant:/run/assistant \
     ${IMAGE} --host /run/assistant/model.sock --model /models/${MODEL} --mmproj /models/${EYES} \
-    --offline --no-ui --ctx-size ${CONTEXT} --parallel ${PLACES} --gpu-layers all --split-mode none --sleep-idle-seconds 120
+    --offline --no-ui --ctx-size ${CONTEXT} --parallel ${PLACES} --kv-unified --kv-unified-per-slot ${LONGEST} --gpu-layers all --split-mode none --sleep-idle-seconds 120
 ExecStop=/usr/bin/podman stop --time 3 stjarnfall-assistant
 TimeoutStopSec=15

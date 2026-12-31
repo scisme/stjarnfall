@@ -14,7 +14,7 @@ for file in passwd group; do
 done
 sed -i '/^greetd:/d' /etc/shadow /etc/gshadow
 
-chmod 755 /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter \
+chmod 755 /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter /usr/libexec/stjarnfall-model \
     /usr/share/stjarnfall/shell/wifi-helper
 
 # Plugins only work with the exact Hyprland they were built for
@@ -29,7 +29,7 @@ done
 systemctl enable --force greetd.service # --force replaces the link to KDE's login screen
 systemctl set-default graphical.target
 systemctl --global enable stjarnfall-shell.service hyprpaper.service hypridle.service \
-    hyprpolkitagent.service stjarnfall-assistant-setup.service
+    hyprpolkitagent.service stjarnfall-assistant-setup.service stjarnfall-model.socket
 
 # Steam's first-start message uses a KDE tool on this base image
 sed -i 's/kdialog --title=Steam --icon=steam --msgbox=/zenity --info --icon=steam --text=/' \
@@ -38,7 +38,7 @@ sed -i 's/kdialog --title=Steam --icon=steam --msgbox=/zenity --info --icon=stea
 # Fail the build instead of shipping an image without a working login or desktop
 [ "$(basename "$(readlink /etc/systemd/system/display-manager.service)")" = greetd.service ]
 test -e /usr/share/backgrounds/stjarnfall.jpg
-rpm -q hyprland quickshell xorg-x11-server-Xwayland terra-gamescope
+rpm -q python3.14 hyprland quickshell xorg-x11-server-Xwayland terra-gamescope
 # Hyprland refuses to run as root, so check the settings as "nobody" (65534). runuser
 # doesn't work here, because it needs a login session and a build can't open one.
 # Hyprland itself sometimes crashes during this check, so try up to three times. A mistake in the

@@ -1,0 +1,5 @@
+[Unit]
+Description=Lets programs such as OpenCode and Hermes use the local language model
+
+[Service]
+ExecStart=/usr/libexec/stjarnfall-model

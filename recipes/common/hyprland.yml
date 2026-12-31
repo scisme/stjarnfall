@@ -56,6 +56,8 @@ modules:
         - seahorse
         - pinentry-gnome3
         - adw-gtk3-theme
+        - python3.14 # for Hermes, which doesn't work with the newest Python yet
+        - ripgrep # OpenCode and Hermes search files with it
 
   # Copied after the packages, so these replace the packages' default settings
   - type: files
@@ -63,7 +65,11 @@ modules:
       - source: hyprland
         destination: /
 
-  # Hyprland plugins, built in the stage in recipe.yml
+  # Hermes and the Hyprland plugins, built in the stages in recipe.yml
+  - type: copy
+    from: hermes
+    src: /out/
+    dest: /
   - type: copy
     from: hyprland-plugins
     src: /out/
@@ -72,5 +78,6 @@ modules:
   - type: script
     scripts:
       - set-up-hyprland.sh
-      - install-agent-browser.sh
+      # - install-agent-browser.sh # only for the assistant, which is set aside for now
       - install-herdr.sh
+      - install-opencode.sh
