@@ -48,7 +48,11 @@ modules:
         - blueman
         - grim
         - slurp
-        - hyprshot
+        - swappy # draws on screenshots
+        - tesseract # copies the text in them
+        - tesseract-langpack-eng
+        - tesseract-langpack-swe
+        - wf-recorder # records the screen
         - brightnessctl
         - playerctl
         # Saved passwords, instead of KWallet

@@ -1,0 +1,173 @@
+#!/usr/bin/python3
+"""Takes pictures and videos of the screen. Used by the notch (Print) and by Shift+Print.
+
+  picture area|window|screen          saves and copies it
+  video area|window|screen [sound]    records until it gets SIGINT, and tells the notch in lines of JSON how it goes
+  draw FILE, text FILE                what the buttons of the message do: draw on a picture, or copy the text in it
+"""
+import glob
+import json
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import time
+
+SELF = os.path.abspath(__file__)
+LOOK = ["-b", "00000066", "-c", "ffffffcc", "-s", "00000000", "-w", "2"]  # slurp: the rest of the screen gets darker
+
+
+def output(*command, text=None):
+    return subprocess.run(command, input=text, capture_output=True, text=True).stdout
+
+
+def folder(kind, name):
+    """Pictures/Screenshots or Videos/Recordings, where the user has those."""
+    place = output("xdg-user-dir", kind).strip()
+    if not place.startswith("/") or os.path.realpath(place) == os.path.realpath(os.path.expanduser("~")):  # it isn't set
+        place = os.path.expanduser("~/" + kind.capitalize())
+    place = os.path.join(place, name)
+    os.makedirs(place, exist_ok=True)
+    return place
+
+
+def choose(what):
+    """The part of the screen as slurp and grim write it, such as "10,20 300x200". Ends when the user changes their mind."""
+    monitors = json.loads(output("hyprctl", "monitors", "-j"))
+    if what == "screen":
+        m = next((m for m in monitors if m["focused"]), monitors[0])
+        sideways = m["transform"] % 2
+        width, height = (m["height"], m["width"]) if sideways else (m["width"], m["height"])
+        return "%d,%d %dx%d" % (m["x"], m["y"], round(width / m["scale"]), round(height / m["scale"]))
+    boxes = None
+    if what == "window":
+        seen = {m["activeWorkspace"]["id"] for m in monitors} | {m["specialWorkspace"]["id"] for m in monitors if m["specialWorkspace"]["name"]}
+        windows = [w for w in json.loads(output("hyprctl", "clients", "-j")) if w["workspace"]["id"] in seen and w["mapped"] and not w["hidden"]]
+        windows.sort(key=lambda w: w["focusHistoryID"])
+        boxes = "".join("%d,%d %dx%d\n" % (*w["at"], *w["size"]) for w in windows)
+        if not boxes:
+            sys.exit("No windows are open")
+    picked = subprocess.run(["slurp", *LOOK, *(["-r"] if boxes else ["-d"])], input=boxes, capture_output=True, text=True)
+    if picked.returncode or not picked.stdout.strip():
+        sys.exit(0)
+    return picked.stdout.strip()
+
+
+def copy(content, kind="text/plain"):
+    # It stays in the background to hand out what was copied, so it mustn't hold on to our output
+    subprocess.run(["wl-copy", "--type", kind], input=content, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def copy_picture(path):
+    with open(path, "rb") as file:
+        copy(file.read(), "image/png")
+
+
+def say(title, text, *more):
+    subprocess.run(["notify-send", "--app-name=Screenshots", *more, title, text], capture_output=True)
+
+
+def message(title, path, picture, buttons):
+    """Shows what was made. A small shell waits for a click on it or on its buttons, for an hour."""
+    actions = {"default": "xdg-open %s", "delete": "gio trash %s", "draw": shlex.quote(SELF) + " draw %s", "text": shlex.quote(SELF) + " text %s"}
+    command = ["timeout", "3600", "notify-send", "--app-name=Screenshots", "--action=default=Open", *("--action=%s=%s" % b for b in buttons)]
+    if picture:
+        command += ["--hint=string:image-path:" + picture]
+    command += [title, os.path.basename(path)]
+    cases = " ".join("%s) exec %s;;" % (name, run % shlex.quote(path)) for name, run in actions.items())
+    os.execv("/bin/sh", ["sh", "-c", "case $(%s) in %s esac" % (shlex.join(command), cases)])
+
+
+def picture(what):
+    part = choose(what)
+    time.sleep(0.1)  # slurp's own marks are gone by then
+    path = os.path.join(folder("PICTURES", "Screenshots"), time.strftime("Screenshot %Y-%m-%d %H.%M.%S.png"))
+    done = subprocess.run(["grim", "-g", part, path], capture_output=True, text=True)
+    if done.returncode:
+        say("The screenshot didn't work", done.stderr.strip()[-200:])
+        return
+    copy_picture(path)
+    message("Screenshot copied", path, path, [("draw", "Draw"), ("text", "Copy text"), ("delete", "Delete")])
+
+
+def graphics_card():
+    """The one with the most memory, for making the video."""
+    best = (0, None)
+    for path in glob.glob("/sys/class/drm/card*/device/mem_info_vram_total"):
+        nodes = glob.glob(os.path.join(os.path.dirname(path), "drm/renderD*"))
+        with open(path) as file:
+            best = max(best, (int(file.read()), nodes and "/dev/dri/" + os.path.basename(nodes[0]) or ""))
+    return best[1]
+
+
+def video(what, sound):
+    part, card = choose(what), graphics_card()
+    path = os.path.join(folder("VIDEOS", "Recordings"), time.strftime("Recording %Y-%m-%d %H.%M.%S.mp4"))
+    base = ["wf-recorder", "--overwrite", "--geometry", part, "--file", path, "--framerate", "60"]
+    if sound:
+        base.append("--audio-codec=aac")
+        base.append("--audio=" + output("pactl", "get-default-sink").strip() + ".monitor")
+    # With the graphics card when it can, otherwise with the processor
+    for codec in ([["--codec", "h264_vaapi", "--device", card]] if card else []) + [["--codec", "libx264", "--codec-param", "preset=veryfast", "--pixel-format", "yuv420p"]]:
+        recorder = subprocess.Popen(base + codec, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        stopped = []
+
+        def stop(*_):
+            stopped.append(True)
+            recorder.send_signal(signal.SIGINT)
+        signal.signal(signal.SIGINT, stop)
+        signal.signal(signal.SIGTERM, stop)
+        try:
+            recorder.wait(1.2)
+        except subprocess.TimeoutExpired:
+            print(json.dumps({"recording": True}), flush=True)
+        problem = recorder.communicate()[1]
+        if stopped or not recorder.returncode:
+            break
+    print(json.dumps({"recording": False}), flush=True)
+    if os.path.exists(path) and os.path.getsize(path) > 1000:
+        still = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "stjarnfall-recording.jpg")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", path, "-frames:v", "1", "-vf", "scale=480:-2", still], capture_output=True)
+        if os.fork():  # the notch doesn't have to wait for the message
+            os._exit(0)
+        null = os.open(os.devnull, os.O_RDWR)
+        for stream in (0, 1, 2):
+            os.dup2(null, stream)
+        message("Recording saved", path, still if os.path.exists(still) else None, [("delete", "Delete")])
+    else:
+        say("The recording didn't work", (problem.strip().splitlines() or [""])[-1][:200])
+
+
+def draw(path):
+    result = path[:-4] + " (drawn).png"
+    subprocess.run(["swappy", "-f", path, "-o", result], capture_output=True)
+    if os.path.exists(result):
+        copy_picture(result)
+
+
+def text(path):
+    have = output("tesseract", "--list-langs").split()
+    languages = "+".join(name for name in ("swe", "eng") if name in have)  # the first one counts most, and English has no letters of its own
+    words = output("tesseract", path, "-", "-l", languages or "eng").strip()
+    if words:
+        copy(words.encode())
+        say("Text copied", words[:160])
+    else:
+        say("No text found", "There's nothing to read in that picture")
+
+
+def main():
+    command = sys.argv[1:]
+    if command[:1] == ["picture"] and command[1:] and command[1] in ("area", "window", "screen"):
+        picture(command[1])
+    elif command[:1] == ["video"] and command[1:] and command[1] in ("area", "window", "screen"):
+        video(command[1], "sound" in command[2:])
+    elif command[:1] in (["draw"], ["text"]) and len(command) == 2 and os.path.isfile(command[1]):
+        (draw if command[0] == "draw" else text)(command[1])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

@@ -14,7 +14,7 @@ for file in passwd group; do
 done
 sed -i '/^greetd:/d' /etc/shadow /etc/gshadow
 
-chmod 755 /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter /usr/libexec/stjarnfall-model /usr/libexec/stjarnfall-settings \
+chmod 755 /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter /usr/libexec/stjarnfall-model /usr/libexec/stjarnfall-settings /usr/libexec/stjarnfall-capture \
     /usr/share/stjarnfall/shell/wifi-helper
 
 # Plugins only work with the exact Hyprland they were built for

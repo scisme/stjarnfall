@@ -6,6 +6,7 @@ import Quickshell.Bluetooth
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Pipewire
+import Quickshell.Services.SystemTray
 import Quickshell.Wayland
 
 Scope {
@@ -76,7 +77,41 @@ Scope {
     }
 
     PwObjectTracker {
-        objects: [root.sink, ...root.outputs]
+        objects: [root.sink, root.mic, ...root.outputs]
+    }
+
+    // Shows the volume for a moment under the clock when something else than the menu changes it, such as the keys
+    readonly property var mic: Pipewire.defaultAudioSource
+    readonly property string soundNow: sink?.audio ? `${Math.round(volume * 100)} ${muted}` : ""
+    readonly property string micNow: mic?.audio ? `${mic.audio.muted}` : ""
+    property var level: ({ icon: "", value: 0, faded: false, text: "" })
+    property bool levelOn: false
+    property bool settled: false // not when it starts, or when another speaker is chosen
+    function showLevel(icon, value, faded, text) {
+        root.level = { icon: icon, value: value, faded: faded, text: text };
+        root.levelOn = true;
+        levelAway.restart();
+    }
+    onSinkChanged: { root.settled = false; settle.restart() }
+    onMicChanged: { root.settled = false; settle.restart() }
+    onSoundNowChanged: if (settled && soundNow && !popup) showLevel(volumeIcon, volume, muted, muted ? "Muted" : `${Math.round(volume * 100)}%`)
+    onMicNowChanged: if (settled && micNow && !popup) showLevel(mic.audio.muted ? "\u{f036d}" : "\u{f036c}", mic.audio.muted ? 0 : 1, mic.audio.muted, mic.audio.muted ? "Off" : "On")
+    Timer {
+        id: settle
+        interval: 1200
+        running: true
+        onTriggered: root.settled = true
+    }
+    Timer {
+        id: levelAway
+        interval: 1500
+        onTriggered: root.levelOn = false
+    }
+
+    readonly property var background: SystemTray.items.values.filter(i => i.status !== Status.Passive && i.id !== "nm-applet") // apps that run without a window. The Wi-Fi page is instead of that one
+    property var trayItem: null // the one whose menu is open
+    Capture {
+        id: recorder
     }
     SystemClock {
         id: clock
@@ -140,12 +175,25 @@ Scope {
     IpcHandler {
         target: "bar"
         function popup(kind: string): void {
-            root.toggle(["calendar", "wifi", "bluetooth", "notifications", "power", ...root.settingsPages].includes(kind) ? kind : "main", root.focusedScreen());
+            root.toggle(["calendar", "wifi", "bluetooth", "notifications", "power", "capture", ...root.settingsPages].includes(kind) ? kind : "main", root.focusedScreen());
         }
         function search(text: string): void { // opens it with something typed in
             if (root.popup !== "main")
                 root.toggle("main", root.focusedScreen());
             root.query = text;
+        }
+        function capture(): void { // Print: opens the page, and then takes an area. It also ends a recording
+            if (recorder.recording) {
+                recorder.stop();
+            } else if (root.popup === "capture") {
+                recorder.take("area");
+                root.popup = "";
+            } else {
+                root.toggle("capture", root.focusedScreen());
+            }
+        }
+        function brightness(percent: int): void { // it was changed with the keys
+            root.showLevel("\u{f00e0}", percent / 100, false, `${percent}%`);
         }
         function volume(percent: int): void {
             root.setVolume(percent / 100);
@@ -196,6 +244,7 @@ Scope {
             required property var modelData
             readonly property string wanted: root.popupScreen?.name === modelData.name ? root.popup : ""
             property bool open: false
+            readonly property bool levelling: root.levelOn && !open && !root.notifications.gaming && modelData.name === root.focusedScreen().name
             property bool growing: false // set before "open", so the animations start with the right speed
             property string page: "main" // keeps showing the last page while it closes
             onWantedChanged: {
@@ -217,7 +266,7 @@ Scope {
             implicitHeight: Math.min(960, modelData.height) + notch.beyond
             exclusiveZone: 28 + notch.beyond
             WlrLayershell.namespace: "stjarnfall-bar"
-            WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Top
+            WlrLayershell.layer: open || levelling ? WlrLayer.Overlay : WlrLayer.Top // also over a video in full screen
             WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             mask: Region {
                 item: notch
@@ -225,7 +274,7 @@ Scope {
 
             Notch {
                 id: notch
-                readonly property Item view: window.page === "wifi" ? wifi : window.page === "bluetooth" ? devices : window.page === "calendar" ? month : window.page === "power" ? powerPage : window.page === "notifications" ? messages : root.settingsPages.includes(window.page) ? settingsView : mainPage
+                readonly property Item view: window.page === "wifi" ? wifi : window.page === "bluetooth" ? devices : window.page === "calendar" ? month : window.page === "power" ? powerPage : window.page === "notifications" ? messages : window.page === "capture" ? capturePage : window.page === "tray" ? trayPage : root.settingsPages.includes(window.page) ? settingsView : mainPage
                 readonly property int duration: window.growing ? 480 : 340
                 anchors.horizontalCenter: parent.horizontalCenter
 
@@ -262,6 +311,24 @@ Scope {
                 function mixTold(plain: real, message: real): real {
                     return plain + (message - plain) * told;
                 }
+                // Closed, with the volume
+                property real levelled: window.levelling && !telling ? 1 : 0
+                Behavior on levelled {
+                    NumberAnimation {
+                        duration: 260
+                        easing.type: Easing.OutCubic
+                    }
+                }
+                function mixLevel(plain: real, level: real): real {
+                    return plain + (level - plain) * levelled;
+                }
+                property real recorded: recorder.recording && !window.open ? 1 : 0 // a red dot beside the clock
+                Behavior on recorded {
+                    NumberAnimation {
+                        duration: 260
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 // The bell sits beside the clock until the notifications have been looked at
                 property real belled: root.notifications.unread && !window.open ? 1 : 0
                 Behavior on belled {
@@ -289,9 +356,9 @@ Scope {
                     }
                 }
 
-                width: mix(mixTold(time.implicitWidth + 32 + 12 * hover + 22 * belled, message.width + 20), pageWidth)
-                height: mix(mixTold(28 + 3 * hover, message.y + message.height + 10), pageHeight)
-                corner: mix(mixTold(12, 24), 28)
+                width: mix(mixLevel(mixTold(time.implicitWidth + 32 + 12 * hover + 22 * belled + 20 * recorded, message.width + 20), 250), pageWidth)
+                height: mix(mixLevel(mixTold(28 + 3 * hover, message.y + message.height + 10), 68), pageHeight)
+                corner: mix(mixLevel(mixTold(12, 24), 22), 28)
                 flare: 8
                 y: beyond
                 beyond: 40
@@ -311,11 +378,65 @@ Scope {
                 Label {
                     id: time
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.horizontalCenterOffset: -11 * notch.belled
-                    y: notch.mix(notch.mixTold(-3 + 1.5 * notch.hover, 0), 4)
+                    anchors.horizontalCenterOffset: -11 * notch.belled + 10 * notch.recorded
+                    y: notch.mix(notch.mixLevel(notch.mixTold(-3 + 1.5 * notch.hover, 0), 0), 4)
                     height: 34
                     text: Qt.formatDateTime(clock.date, "HH:mm")
                     font.bold: true
+                }
+                Rectangle { // recording the screen. A click ends it
+                    anchors.right: time.left
+                    anchors.rightMargin: 8
+                    y: time.y + (time.height - height) / 2
+                    width: 9
+                    height: 9
+                    radius: 5
+                    color: "#ff6b7d"
+                    visible: opacity > 0
+                    opacity: notch.recorded
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -9
+                        enabled: recorder.recording && !window.open
+                        onClicked: recorder.stop()
+                    }
+                }
+                Row { // the volume, for a moment
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 34
+                    spacing: 10
+                    visible: opacity > 0
+                    opacity: Math.max(0, notch.levelled * 2 - 1) * (1 - notch.opened)
+                    Glyph {
+                        height: 20
+                        text: root.level.icon
+                        font.pixelSize: 18
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 130
+                        height: 8
+                        radius: 4
+                        color: "#33ffffff"
+                        Rectangle {
+                            width: Math.max(parent.height, parent.width * Math.min(1, root.level.value))
+                            height: parent.height
+                            radius: 4
+                            color: root.level.faded ? "#73ffffff" : "#ffffff"
+                            Behavior on width {
+                                NumberAnimation {
+                                    duration: 90
+                                }
+                            }
+                        }
+                    }
+                    Label {
+                        width: 42
+                        height: 20
+                        text: root.level.text
+                        font.pixelSize: 12
+                        color: "#ccffffff"
+                    }
                 }
                 Glyph { // unread notifications
                     anchors.left: time.right
@@ -679,6 +800,74 @@ Scope {
                                 active: inner.visible
                                 sourceComponent: volumeView
                             }
+                            Rectangle { // apps that run in the background
+                                visible: root.background.length > 0
+                                width: parent.width
+                                height: 48
+                                radius: 20
+                                color: "#14ffffff"
+                                Label {
+                                    x: 14
+                                    width: icons.x - x - 8
+                                    height: parent.height
+                                    elide: Text.ElideRight
+                                    property string pointed: "" // the app under the mouse
+                                    id: backgroundName
+                                    text: pointed || "In the background"
+                                    color: pointed ? "#ffffff" : "#99ffffff"
+                                    font.pixelSize: 13
+                                }
+                                Row {
+                                    id: icons
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 2
+                                    Repeater {
+                                        model: inner.visible ? root.background.slice(0, 8) : []
+                                        Rectangle {
+                                            id: app
+                                            required property var modelData
+                                            readonly property string called: modelData.tooltipTitle || modelData.title || modelData.id
+                                            width: 34
+                                            height: 34
+                                            radius: 11
+                                            color: overApp.containsMouse ? "#33ffffff" : "transparent"
+                                            Image {
+                                                anchors.centerIn: parent
+                                                width: 20
+                                                height: 20
+                                                sourceSize: Qt.size(40, 40)
+                                                readonly property string named: app.modelData.icon.startsWith("image://icon/") ? app.modelData.icon.slice(13).split("?")[0] : ""
+                                                readonly property bool missing: named !== "" && !app.modelData.icon.includes("?path=") && Quickshell.iconPath(named, true) === ""
+                                                source: missing ? "" : app.modelData.icon
+                                                Glyph {
+                                                    anchors.centerIn: parent
+                                                    visible: parent.missing
+                                                    text: "\u{f08c6}"
+                                                    color: "#bfffffff"
+                                                }
+                                            }
+                                            MouseArea {
+                                                id: overApp
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                onContainsMouseChanged: backgroundName.pointed = containsMouse ? app.called : backgroundName.pointed === app.called ? "" : backgroundName.pointed
+                                                onClicked: event => { // a right click, or an app that has nothing else, opens its menu
+                                                    if (app.modelData.hasMenu && (event.button === Qt.RightButton || app.modelData.onlyMenu)) {
+                                                        root.trayItem = app.modelData;
+                                                        root.popup = "tray";
+                                                    } else {
+                                                        app.modelData.activate();
+                                                        root.popup = "";
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             MediaCard {
                                 width: parent.width
                             }
@@ -780,6 +969,19 @@ Scope {
                         current: window.page === "notifications"
                         notifications: root.notifications
                         now: clock.date
+                        onDone: root.popup = ""
+                    }
+                    CapturePage {
+                        id: capturePage
+                        current: window.page === "capture"
+                        capture: recorder
+                        onDone: root.popup = ""
+                        onCurrentChanged: if (current) forceActiveFocus()
+                    }
+                    TrayPage {
+                        id: trayPage
+                        current: window.page === "tray"
+                        item: root.trayItem
                         onDone: root.popup = ""
                     }
                     SettingsView {
