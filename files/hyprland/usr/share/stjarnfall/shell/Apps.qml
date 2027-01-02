@@ -107,7 +107,8 @@ Scope {
     function launch(id) {
         if (!/^[\w.@+ -]+$/.test(id))
             return;
-        Hyprland.dispatch(`hl.dsp.exec_cmd("gtk-launch '${id}'")`);
+        // With the ending of its file, because gtk-launch leaves names alone that seem to have one, such as com.bitwarden.desktop
+        Hyprland.dispatch(`hl.dsp.exec_cmd("gtk-launch '${id}.desktop'")`);
         if (root.windowsOf(id).length === 0) {
             root.starting = Object.assign({}, root.starting, { [id]: true });
             forget.restart();
