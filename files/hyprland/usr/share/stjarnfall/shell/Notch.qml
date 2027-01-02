@@ -1,4 +1,4 @@
-// A black tab that hangs from the screen's top edge, or stands on the bottom edge. It curves out into the edge, is rounded
+// A black tab that hangs from the screen's top edge, stands on the bottom edge, or sticks out from the left one. It curves out into the edge, is rounded
 // at the other end, and throws a soft shadow. Or it's made of glass: see-through, with a bright rim. Hyprland blurs what is behind it.
 // Its content is cut off at its edges, so it can grow and shrink around it
 import QtQuick
@@ -11,6 +11,9 @@ Item {
     property int flare: 10 // how far it curves out into the edge
     property int beyond: 0 // how far it goes on past the screen's edge, so that the edge isn't one of the glass
     property bool atBottom: false
+    property bool atLeft: false
+    readonly property real along: atLeft ? height : width // along the edge, and away from it
+    readonly property real away: atLeft ? width : height
     property bool glass: false
     property bool glow: glass // light in the lower end, which the plugin hyprglass has by itself
     property real rim: glass ? 2 : 0 // how thick the bright line along the edge is
@@ -18,11 +21,12 @@ Item {
     default property alias content: inside.data
 
     Shape {
-        x: -notch.flare
-        y: notch.atBottom ? 0 : -notch.beyond
-        width: notch.width + 2 * notch.flare
-        height: notch.height + notch.beyond
-        rotation: notch.atBottom ? 180 : 0
+        // Drawn as if it hangs from the top, and turned around its middle
+        x: (notch.atLeft ? (notch.away - notch.beyond) / 2 : notch.width / 2) - width / 2
+        y: (notch.atLeft ? notch.height / 2 : (notch.height + (notch.atBottom ? notch.beyond : -notch.beyond)) / 2) - height / 2
+        width: notch.along + 2 * notch.flare
+        height: notch.away + notch.beyond
+        rotation: notch.atLeft ? -90 : notch.atBottom ? 180 : 0
         preferredRendererType: Shape.CurveRenderer
         layer.enabled: true
         layer.samples: 4
@@ -37,9 +41,9 @@ Item {
         ShapePath {
             id: line
             readonly property real left: notch.flare
-            readonly property real right: notch.flare + notch.width
+            readonly property real right: notch.flare + notch.along
             readonly property real top: notch.beyond
-            readonly property real bottom: notch.height + notch.beyond
+            readonly property real bottom: notch.away + notch.beyond
             fillColor: notch.glass ? Qt.rgba(0, 0, 0, notch.tint) : "#000000"
             strokeWidth: -1
             startX: 0
@@ -61,7 +65,7 @@ Item {
                 y1: line.top
                 y2: line.bottom
                 GradientStop { position: 0; color: "#00ffffff" }
-                GradientStop { position: Math.max(0, 1 - 70 / Math.max(1, notch.height)); color: "#00ffffff" }
+                GradientStop { position: Math.max(0, 1 - 70 / Math.max(1, notch.away)); color: "#00ffffff" }
                 GradientStop { position: 1; color: notch.glow ? "#1cffffff" : "#00ffffff" }
             }
             strokeColor: notch.rim > 0 ? "#38ffffff" : "transparent"

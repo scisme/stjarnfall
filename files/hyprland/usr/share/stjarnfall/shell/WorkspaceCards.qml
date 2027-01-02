@@ -1,4 +1,4 @@
-// The workspaces in use, side by side with live pictures of their windows.
+// The workspaces in use, above each other, with live pictures of their windows.
 // Click a window or workspace to go there, drag a window to move it, middle-click to close it
 import QtQuick
 import Quickshell
@@ -10,12 +10,12 @@ Item {
     required property var monitor
     property bool showing: false
     property string dropTarget: ""
-    required property Item over // where a dragged window is drawn, so it can leave the dock
+    required property Item over // where a dragged window is drawn, so it can leave the tab
     readonly property var shell: workspaces
     readonly property var shown: workspaces.workspacesOn(monitor)
-    readonly property real screenWidth: monitor ? monitor.width / monitor.scale : 1920
+    readonly property real screenHeight: monitor ? monitor.height / monitor.scale : 1080
     // Smaller when there are many, so they always fit
-    readonly property real scaling: Math.min(0.12, (screenWidth - 200) / Math.max(1, shown.length) / screenWidth)
+    readonly property real scaling: Math.min(0.12, (screenHeight - 240) / Math.max(1, shown.length) / screenHeight)
     width: row.width
     height: row.height
 
@@ -31,7 +31,7 @@ Item {
         return inside(fresh) ? "emptynm" : "";
     }
 
-    Row {
+    Column {
         id: row
         spacing: 10
 
@@ -135,8 +135,8 @@ Item {
         Rectangle { // a new workspace: click it, or drop a window on it
             id: fresh
             readonly property bool dropHere: root.dropTarget === "emptynm"
-            width: 72
-            height: cards.count > 0 ? cards.itemAt(0)?.height ?? 0 : 0
+            width: cards.count > 0 ? cards.itemAt(0)?.width ?? 0 : 0
+            height: 40
             radius: 12
             color: dropHere ? "#40ffffff" : freshMouse.containsMouse ? "#29ffffff" : "#14ffffff"
             border.width: dropHere ? 2 : 0
@@ -146,7 +146,7 @@ Item {
                 text: "\u{f0415}"
                 color: "#ccffffff"
                 font.family: "Symbols Nerd Font"
-                font.pixelSize: 24
+                font.pixelSize: 20
             }
             MouseArea {
                 id: freshMouse

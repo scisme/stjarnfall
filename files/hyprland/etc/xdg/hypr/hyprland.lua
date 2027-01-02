@@ -127,9 +127,9 @@ hl.animation({ leaf = "windowsIn",  enabled = true, speed = 5, spring = "glide",
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 2, bezier = "easeOutQuint", style = "popin 80%" })
 hl.animation({ leaf = "layersIn",   enabled = true, speed = 5, spring = "glide", style = "popin 85%" })
 hl.animation({ leaf = "layersOut",  enabled = true, speed = 2, bezier = "easeOutQuint", style = "popin 90%" })
-hl.animation({ leaf = "workspaces",    enabled = true, speed = 5, spring = "glide", style = "slide" })
-hl.animation({ leaf = "workspacesIn",  enabled = true, speed = 5, spring = "glide", style = "slide" })
-hl.animation({ leaf = "workspacesOut", enabled = true, speed = 5, spring = "glide", style = "slide" })
+hl.animation({ leaf = "workspaces",    enabled = true, speed = 5, spring = "glide", style = "slidevert" })
+hl.animation({ leaf = "workspacesIn",  enabled = true, speed = 5, spring = "glide", style = "slidevert" })
+hl.animation({ leaf = "workspacesOut", enabled = true, speed = 5, spring = "glide", style = "slidevert" })
 
 -- See https://wiki.hypr.land/configuring/layouts/dwindle-layout/ for more
 hl.config({
@@ -225,11 +225,9 @@ hl.bind("SHIFT + Print", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-capture pictur
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))    -- dwindle only
 
--- Move focus with mainMod + arrow keys
+-- Move focus with mainMod + arrow keys. Up and down are with the workspaces, further below
 hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
-hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }))
-hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
 
 -- Switch workspaces with mainMod + [0-9]
 -- Move active window to a workspace with mainMod + SHIFT + [0-9]
@@ -321,7 +319,7 @@ hl.window_rule({
 -- Blur behind the popups, the notch and the dock, which are see-through
 hl.layer_rule({
     name         = "blur-panels",
-    match        = { namespace = "^(stjarnfall-(popup|bar)|dock)$" },
+    match        = { namespace = "^(stjarnfall-(popup|bar|workspaces)|dock)$" },
     blur         = true,
     ignore_alpha = 0.1,
 })
@@ -340,6 +338,9 @@ hl.layer_rule({
 -- When they close, you go back to where you were. Making a window full screen later,
 -- such as a video in Firefox, doesn't move it.
 local own = { new = {}, home = {} }
+-- Games share a workspace called "game". It has a high number, so that it lies below all the others: Hyprland slides a
+-- workspace without a number in from above
+own.game_id = 99
 
 function own.is_game(w)
     local class = w.class or ""
@@ -362,9 +363,10 @@ function own.check(w)
     if not (game or own.new[w.address]) then return end
     if not game and w.workspace.windows < 2 then return end -- already alone
     own.home[w.address] = w.workspace.id
-    -- Games share the workspace named "game"
-    local target = game and "name:game" or "emptynm"
-    hl.dispatch(hl.dsp.window.move({ workspace = target, window = "address:" .. w.address }))
+    hl.dispatch(hl.dsp.window.move({ workspace = game and own.game_id or "emptynm", window = "address:" .. w.address }))
+    if game then hl.dispatch(hl.dsp.workspace.rename({ workspace = own.game_id, name = "game" })) end
+    -- Also when another window had the focus, such as the launcher
+    hl.dispatch(hl.dsp.focus({ window = "address:" .. w.address }))
 end
 
 function own.opened(w)
@@ -390,10 +392,11 @@ hl.on("window.open", function(w) own.opened(w) end)
 hl.on("window.fullscreen", function(w) own.check(w) end)
 hl.on("window.close", function(w) own.closed(w) end)
 
--- Ctrl+Left and Ctrl+Right step through the workspaces in use, in the same order as in the dock, and stop at the ends
-function own.step(by)
+-- The workspaces in use lie above each other, in the same order as the dots on the left edge. This is the one above (-1)
+-- or below (1), or nil. Below the last one there is an empty one, when that is asked for
+function own.row(by, empty_too)
     local now = hl.get_active_workspace()
-    if not now then return end
+    if not now then return nil end
     local list = {}
     for _, w in ipairs(hl.get_workspaces()) do
         if not w.special and w.monitor and now.monitor and w.monitor.name == now.monitor.name then
@@ -408,18 +411,44 @@ function own.step(by)
     for i, w in ipairs(list) do
         if w.name == now.name then
             local to = list[i + by]
-            if to then
-                hl.dispatch(hl.dsp.focus({ workspace = place(to) == math.huge and "name:" .. to.name or to.id }))
-            end
-            return
+            if to then return place(to) == math.huge and "name:" .. to.name or to.id end
+            if by > 0 and empty_too and now.windows > 0 and place(now) < own.game_id then return now.id + 1 end
+            return nil
         end
     end
 end
-hl.bind("CTRL + left",  function() own.step(-1) end)
-hl.bind("CTRL + right", function() own.step(1) end)
+function own.go(by, empty_too)
+    local to = own.row(by, empty_too)
+    if to then hl.dispatch(hl.dsp.focus({ workspace = to })) end
+end
+
+-- Super+Up and Super+Down go to the window above or below, and from the outermost one to the next workspace
+function own.up_or_down(by)
+    local me = hl.get_active_window()
+    if me and not me.floating and (me.fullscreen or 0) < 2 then
+        for _, w in ipairs(hl.get_windows()) do
+            if w.address ~= me.address and not w.floating and w.workspace and w.workspace.name == me.workspace.name
+                and w.at.x < me.at.x + me.size.x and me.at.x < w.at.x + w.size.x and (w.at.y - me.at.y) * by > 20 then
+                hl.dispatch(hl.dsp.focus({ direction = by > 0 and "down" or "up" }))
+                return
+            end
+        end
+    end
+    own.go(by, true)
+end
+hl.bind("SUPER + up",   function() own.up_or_down(-1) end)
+hl.bind("SUPER + down", function() own.up_or_down(1) end)
+for key, by in pairs({ up = -1, down = 1 }) do -- takes the window along
+    hl.bind("SUPER + CTRL + " .. key, function()
+        local to = own.row(by, true)
+        if to and hl.get_active_window() then hl.dispatch(hl.dsp.window.move({ workspace = to })) end
+    end)
+end
+hl.bind("CTRL + left",  function() own.go(-1) end)
+hl.bind("CTRL + right", function() own.go(1) end)
 
 -- Super+Tab works like Alt+Tab, but for workspaces: hold Super, tap Tab to pick one, let go to switch.
--- Super+W opens the workspaces in the dock and leaves them open, to click or drag windows in it
+-- Super+W opens pictures of the workspaces on the left edge and leaves them open, to click or drag windows in them
 hl.bind("SUPER + Tab",         hl.dsp.global("quickshell:overviewNext"))
 hl.bind("SUPER + SHIFT + Tab", hl.dsp.global("quickshell:overviewPrevious"))
 for _, key in ipairs({ "Super_L", "Super_R" }) do
@@ -478,7 +507,7 @@ if hl.plugin.hyprglass then
         adaptive_contrast    = 5,
     })
     -- Only as far as they are drawn, without the soft shadows of icons
-    for _, name in ipairs({ "stjarnfall-bar", "dock" }) do
+    for _, name in ipairs({ "stjarnfall-bar", "stjarnfall-workspaces", "dock" }) do
         glass.layer(name, { preset = "notch", mask_mode = "contour", mask_threshold = 0.4 })
     end
 end

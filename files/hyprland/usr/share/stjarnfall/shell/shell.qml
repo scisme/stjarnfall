@@ -26,8 +26,11 @@ ShellRoot {
             history.open = false;
         }
     }
-    Dock {
+    WorkspaceDots {
         workspaces: spaces
+        apps: appList
+    }
+    Dock {
         apps: appList
     }
     Clipboard {

@@ -9,12 +9,15 @@ Rectangle {
     property string address
     property string appId
     property bool capture: true
+    property bool icon: true
+    readonly property size shape: view.sourceSize // of the window itself
     radius: 6
     color: "#66101016"
     border.width: 1
     border.color: "#33ffffff"
     clip: true
     ScreencopyView {
+        id: view
         anchors.fill: parent
         anchors.margins: 1
         layer.enabled: true // otherwise a see-through window makes a hole in what is behind its picture
@@ -24,6 +27,7 @@ Rectangle {
             : null
     }
     Image {
+        visible: parent.icon || !view.hasContent
         anchors.centerIn: parent
         width: Math.min(28, parent.width * 0.5, parent.height * 0.5)
         height: width

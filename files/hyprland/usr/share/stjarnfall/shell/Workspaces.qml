@@ -1,4 +1,4 @@
-// Which workspaces are in use and which windows are on them, and switching between them. The dock shows them
+// Which workspaces are in use and which windows are on them, and switching between them. WorkspaceDots shows them
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -29,6 +29,14 @@ Scope {
         return shell.workspaces.filter(ws => ws.monitor === monitor?.name && !ws.name.startsWith("special")
             && (ws.windows > 0 || ws.name === monitor.activeWorkspace.name))
             .sort((a, b) => (a.id >= 1 ? a.id : 1e6) - (b.id >= 1 ? b.id : 1e6));
+    }
+    // The one above or below on the same screen. Stops at the ends
+    function stepRow(by) {
+        const monitor = shell.monitors.find(m => m.focused);
+        const rows = shell.workspacesOn(monitor);
+        const to = rows[rows.findIndex(ws => ws.name === monitor.activeWorkspace.name) + by];
+        if (to)
+            shell.run(`hl.dsp.focus({ workspace = "${shell.key(to)}" })`);
     }
     function refresh() {
         later.restart();
@@ -90,9 +98,9 @@ Scope {
             shell.open = false;
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
             shell.goTo(shell.selected);
-        else if (event.key === Qt.Key_Left || event.key === Qt.Key_Backtab)
+        else if ([Qt.Key_Up, Qt.Key_Left, Qt.Key_Backtab].includes(event.key))
             step(-1);
-        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Tab)
+        else if ([Qt.Key_Down, Qt.Key_Right, Qt.Key_Tab].includes(event.key))
             step(1);
         else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9)
             shell.goTo(`${event.key - Qt.Key_0}`);
@@ -120,6 +128,10 @@ Scope {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
+            if (event.name === "renameworkspace") { // the one for games gets its name when it's new
+                const to = event.data.split(",").slice(1).join(",");
+                shell.recent = [...new Set(shell.recent.map(n => n === event.data.split(",")[0] ? to : n))];
+            }
             const name = event.name === "workspace" ? event.data : event.name === "focusedmon" ? event.data.split(",").slice(1).join(",") : "";
             if (name)
                 shell.recent = [name, ...shell.recent.filter(n => n !== name)].slice(0, 30);
