@@ -22,6 +22,7 @@ modules:
         - hyprlock # lock screen
         - hypridle # locks and turns the screen off when idle
         - hyprpaper # wallpaper
+        - hyprsunset # night light
         - hyprpolkitagent # admin password prompts
         - binutils # the confined-floats plugin needs its "nm"
         # Login screen

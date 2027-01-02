@@ -52,52 +52,6 @@ Column {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    component Card: Rectangle {
-        default property alias content: inside.data
-        width: details.width
-        height: inside.height + 20
-        radius: 16
-        color: "#14ffffff"
-        Column {
-            id: inside
-            x: 12
-            y: 10
-            width: parent.width - 24
-            spacing: 8
-        }
-    }
-    component Choice: Row { // a few options next to each other
-        id: choice
-        property var options: [] // { text, value }
-        property var value
-        signal chosen(var value)
-        width: parent.width
-        height: 32
-        spacing: 4
-        Repeater {
-            model: choice.options
-            Rectangle {
-                id: option
-                required property var modelData
-                readonly property bool on: modelData.value === choice.value
-                width: (choice.width - choice.spacing * (choice.options.length - 1)) / choice.options.length
-                height: 32
-                radius: 11
-                color: on ? "#ffffff" : over.containsMouse ? "#33ffffff" : "#1affffff"
-                Label {
-                    anchors.centerIn: parent
-                    text: option.modelData.text
-                    color: option.on ? "#08080c" : "#ffffff"
-                }
-                MouseArea {
-                    id: over
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: choice.chosen(option.modelData.value)
-                }
-            }
-        }
-    }
     component Field: Item {
         id: field
         property string name
@@ -173,6 +127,7 @@ Column {
     }
 
     Card {
+        width: details.width
         visible: details.link !== null
         Label {
             text: "IP address"
@@ -206,6 +161,7 @@ Column {
         }
     }
     Card {
+        width: details.width
         visible: details.link?.kind === "wifi"
         Label {
             text: "Band"

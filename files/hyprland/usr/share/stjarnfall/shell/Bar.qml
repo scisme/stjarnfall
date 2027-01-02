@@ -1,5 +1,5 @@
 // The notch at the top of the screen. It shows the clock, and grows when it's clicked: a search bar for apps,
-// switches, volume, what is playing and notifications, with pages for the calendar, Wi-Fi, Bluetooth and power
+// switches, volume, what is playing and notifications, with pages for the calendar, Wi-Fi, Bluetooth, power and settings
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
@@ -13,7 +13,7 @@ Scope {
     required property var apps
     required property var notifications
 
-    property string popup: "" // the open page: "main", "calendar", "wifi", "bluetooth", "notifications" or "power"
+    property string popup: "" // the open page: "main", "calendar", "wifi", "bluetooth", "notifications", "power", or one of settingsPages
     property string query: "" // what is typed in the search bar
     property string confirming: "" // restart and shut down need a second click
     onPopupChanged: confirming = ""
@@ -38,6 +38,14 @@ Scope {
     readonly property string networkIcon: network === "wired" ? "\u{f0200}" : network === "none" ? "\u{f092d}"
         : ["\u{f091f}", "\u{f0922}", "\u{f0925}", "\u{f0928}"][Math.min(3, Math.floor(signal / 25))]
 
+    readonly property var settingsPages: ["settings", "wallpaper", "screen", "input", "sound", "idle"]
+    property bool fromSettings: false // the open page was reached from the settings
+    Settings {
+        id: choices
+        shown: root.settingsPages.includes(root.popup)
+        onDone: root.popup = ""
+    }
+
     readonly property var power: [
         { name: "Lock", icon: "\u{f033e}", run: "loginctl lock-session" },
         { name: "Sleep", icon: "\u{f04b2}", run: "systemctl suspend" },
@@ -59,8 +67,10 @@ Scope {
         root.sink.audio.volume = Math.max(0, Math.min(1, value));
     }
     function toggle(kind, screen) {
-        if (root.popup === "")
+        if (root.popup === "") {
             root.query = "";
+            root.fromSettings = false;
+        }
         root.popupScreen = screen;
         root.popup = root.popup === kind ? "" : kind;
     }
@@ -130,7 +140,7 @@ Scope {
     IpcHandler {
         target: "bar"
         function popup(kind: string): void {
-            root.toggle(["calendar", "wifi", "bluetooth", "notifications", "power"].includes(kind) ? kind : "main", root.focusedScreen());
+            root.toggle(["calendar", "wifi", "bluetooth", "notifications", "power", ...root.settingsPages].includes(kind) ? kind : "main", root.focusedScreen());
         }
         function search(text: string): void { // opens it with something typed in
             if (root.popup !== "main")
@@ -215,7 +225,7 @@ Scope {
 
             Notch {
                 id: notch
-                readonly property Item view: window.page === "wifi" ? wifi : window.page === "bluetooth" ? devices : window.page === "calendar" ? month : window.page === "power" ? powerPage : window.page === "notifications" ? messages : mainPage
+                readonly property Item view: window.page === "wifi" ? wifi : window.page === "bluetooth" ? devices : window.page === "calendar" ? month : window.page === "power" ? powerPage : window.page === "notifications" ? messages : root.settingsPages.includes(window.page) ? settingsView : mainPage
                 readonly property int duration: window.growing ? 480 : 340
                 anchors.horizontalCenter: parent.horizontalCenter
 
@@ -286,9 +296,8 @@ Scope {
                 y: beyond
                 beyond: 40
                 glass: true
-                rim: !root.realGlass
-                // Darker when there is something to read. The plugin does that by itself, only where it's needed
-                tint: root.realGlass ? 0.08 : mix(mixTold(0.15, 0.58), 0.58)
+                glow: !root.realGlass
+                tint: 0.8 // nearly as black as the dock, with a hint of what is behind it
                 Keys.onEscapePressed: root.popup = ""
 
                 MouseArea { // the whole notch opens it, and the clock closes it again
@@ -384,7 +393,11 @@ Scope {
                             }
                             Hover {
                                 id: overBack
-                                onClicked: root.popup = "main"
+                                onClicked: {
+                                    const up = window.page !== "settings" && (root.fromSettings || root.settingsPages.includes(window.page));
+                                    root.fromSettings = false;
+                                    root.popup = up ? "settings" : "main";
+                                }
                             }
                         }
                         Label { // the date, which opens the calendar
@@ -406,7 +419,7 @@ Scope {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
                             Repeater {
-                                model: [{ icon: "\u{f00ed}", page: "calendar" }, { icon: "\u{f0425}", page: "power" }]
+                                model: [{ icon: "\u{f0493}", page: "settings" }, { icon: "\u{f00ed}", page: "calendar" }, { icon: "\u{f0425}", page: "power" }]
                                 Rectangle {
                                     required property var modelData
                                     width: 28
@@ -768,6 +781,19 @@ Scope {
                         notifications: root.notifications
                         now: clock.date
                         onDone: root.popup = ""
+                    }
+                    SettingsView {
+                        id: settingsView
+                        settings: choices
+                        page: window.page
+                        onOpened: page => {
+                            root.fromSettings = true;
+                            root.popup = page;
+                        }
+                        onRun: command => {
+                            root.popup = "";
+                            root.run(command);
+                        }
                     }
                     Wifi {
                         id: wifi

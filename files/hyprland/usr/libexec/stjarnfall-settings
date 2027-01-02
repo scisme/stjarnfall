@@ -1,0 +1,437 @@
+#!/usr/bin/python3
+"""The settings from the notch: the wallpaper, screens, mouse and keyboard, sleep and lock, and night light.
+
+They are kept in ~/.config/stjarnfall/settings.json. Without that file everything is as the image has it. Commands:
+
+  panel   talks to the notch in lines of JSON: reports the settings, and checks, saves and applies new ones
+  paper, idle, night   start hyprpaper, hypridle and hyprsunset with the settings, for their services
+  lock    starts hyprlock with the wallpaper
+
+Hyprland itself reads ~/.config/stjarnfall/hyprland.lua, which is written here.
+"""
+import hashlib
+import json
+import os
+import re
+import select
+import shutil
+import subprocess
+import sys
+import time
+
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "stjarnfall")
+HYPR = os.path.join(os.path.dirname(CONFIG), "hypr")  # the user's own files, which always win
+RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()), "stjarnfall-settings")
+SAVED, LUA = os.path.join(CONFIG, "settings.json"), os.path.join(CONFIG, "hyprland.lua")
+DEFAULTS = "/etc/xdg/hypr"
+BUILT_IN = "/usr/share/backgrounds/stjarnfall.jpg"
+PICTURES = {b"\xff\xd8\xff": ".jpg", b"\x89PNG\r\n": ".png", b"RIFF": ".webp"}  # by their first bytes
+LAYOUTS = "/usr/share/X11/xkb/rules/evdev.lst"
+PATIENCE = 15  # seconds to confirm a screen setting
+MINUTES = (0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180)  # 0 is never
+
+
+class Mistake(Exception):
+    """Something that can't be done, in plain words"""
+
+
+# ---- Saving, and what is allowed ----
+
+def number(value, low, high):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        raise Mistake("That value isn't possible")
+    return value
+
+
+def one_of(value, choices):
+    if value not in choices or isinstance(value, bool) != isinstance(choices[0], bool):
+        raise Mistake("That choice isn't possible")
+    return value
+
+
+def clean(saved):
+    """Only what is known and possible, so that neither a mistake in the file nor another program can do harm."""
+    def part(name):
+        return saved.get(name) if isinstance(saved.get(name), dict) else {}
+
+    def take(check, value, default):
+        try:
+            return check(value)
+        except (Mistake, TypeError, ValueError):
+            return default
+    mouse, idle, night = part("input"), part("idle"), part("night")
+    screens = {}
+    for name, it in part("screens").items():
+        try:
+            if re.fullmatch(r"[\x20-\x7e]{1,200}", name) and re.fullmatch(r"\d{3,5}x\d{3,5}@\d{2,3}(\.\d+)?", it["mode"]):
+                screens[name] = {"mode": it["mode"], "scale": number(it["scale"], 0.5, 4), "vrr": one_of(it["vrr"], (0, 1, 2))}
+        except (Mistake, KeyError, TypeError):
+            pass
+    wallpaper = saved.get("wallpaper")
+    layout = mouse.get("layout")
+    return {
+        "wallpaper": wallpaper if isinstance(wallpaper, str) and wallpaper.startswith("/") else "",
+        "screens": screens,
+        "input": {
+            "speed": take(lambda v: number(v, -1, 1), mouse.get("speed"), 0),
+            "flat": take(lambda v: one_of(v, (True, False)), mouse.get("flat"), False),
+            "natural": take(lambda v: one_of(v, (True, False)), mouse.get("natural"), False),
+            "left": take(lambda v: one_of(v, (True, False)), mouse.get("left"), False),
+            "layout": layout if isinstance(layout, str) and re.fullmatch(r"[a-z_]{2,20}", layout) else "",  # empty: the system's
+        },
+        "idle": {"lock": take(lambda v: one_of(v, MINUTES), idle.get("lock"), 10), "off": take(lambda v: one_of(v, MINUTES), idle.get("off"), 15),
+                 "sleep": take(lambda v: one_of(v, MINUTES), idle.get("sleep"), 0)},
+        "night": {"mode": take(lambda v: one_of(v, ("off", "evening", "always")), night.get("mode"), "off"),
+                  "warmth": take(lambda v: number(v, 0, 1), night.get("warmth"), 0.4),
+                  "start": take(lambda v: one_of(v, tuple(range(24))), night.get("start"), 21), "end": take(lambda v: one_of(v, tuple(range(24))), night.get("end"), 7)},
+    }
+
+
+def load():
+    try:
+        with open(SAVED) as file:
+            saved = json.load(file)
+    except (OSError, ValueError):
+        saved = {}
+    return clean(saved if isinstance(saved, dict) else {})
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as file:
+        file.write(text)
+    os.replace(path + ".new", path)
+
+
+def quoted(text):
+    return '"%s"' % re.sub(r'(["\\])', r"\\\1", text)  # printable ASCII only, see clean()
+
+
+def screen_rule(name, it):
+    return "hl.monitor({ output = %s, mode = %s, position = \"auto\", scale = %s, vrr = %d })" % (
+        quoted(name), quoted(it["mode"]), ("%.6f" % it["scale"]).rstrip("0").rstrip("."), it["vrr"])
+
+
+def input_rule(it):
+    fields = ["sensitivity = %.2f" % it["speed"], "accel_profile = %s" % quoted("flat" if it["flat"] else "")]
+    fields += ["%s = %s" % (name, str(it[key]).lower()) for name, key in (("natural_scroll", "natural"), ("left_handed", "left"))]
+    if it["layout"]:
+        fields += ["kb_layout = %s" % quoted(it["layout"]), 'kb_variant = ""']
+    return "hl.config({ input = { %s } })" % ", ".join(fields)
+
+
+def save(settings):
+    write(SAVED, json.dumps(settings, indent=2) + "\n")
+    lines = ["-- Written by the settings in the notch. Changes here are overwritten; put your own in ~/.config/hypr/hyprland.lua"]
+    if settings["input"] != clean({})["input"]:
+        lines.append(input_rule(settings["input"]))
+    lines += [screen_rule(name, it) for name, it in settings["screens"].items()]
+    write(LUA, "\n".join(lines) + "\n")
+
+
+# ---- Starting the programs ----
+
+def picture_kind(path):
+    """The ending that fits what is really in the file, or None."""
+    try:
+        with open(path, "rb") as file:
+            start = file.read(12)
+    except OSError:
+        return None
+    kind = next((kind for magic, kind in PICTURES.items() if start.startswith(magic)), None)
+    return None if kind == ".webp" and start[8:12] != b"WEBP" else kind
+
+
+def wallpaper_link(settings):
+    """A plain name for the picture, because the programs' settings files trip over some characters. None for the built-in one."""
+    path = settings["wallpaper"]
+    kind = picture_kind(path) if path else None
+    if not kind:
+        return None
+    os.makedirs(RUNTIME, mode=0o700, exist_ok=True)
+    link = os.path.join(RUNTIME, "wallpaper-%s%s" % (hashlib.sha256(("%s %d" % (path, os.stat(path).st_mtime_ns)).encode("utf-8", "surrogateescape")).hexdigest()[:16], kind))
+    if not os.path.islink(link):
+        for name in os.listdir(RUNTIME):
+            if name.startswith("wallpaper-"):
+                os.remove(os.path.join(RUNTIME, name))
+        os.symlink(path, link)
+    return link
+
+
+def start(program, name, text):
+    """Becomes the program, with this text as its settings. The user's own settings file wins."""
+    command = [program]
+    if text is not None and not os.path.exists(os.path.join(HYPR, name)):
+        path = os.path.join(RUNTIME, name)
+        if program == "hyprsunset":  # it only looks in the usual folder
+            path = os.path.join(RUNTIME, "night/hypr", name)
+            os.environ["XDG_CONFIG_HOME"] = os.path.join(RUNTIME, "night")
+        else:
+            command += ["-c", path]
+        write(path, text)
+    os.execvp(program, command)
+
+
+def with_wallpaper(name, settings):
+    link = wallpaper_link(settings)
+    if not link:
+        return None
+    with open(os.path.join(DEFAULTS, name)) as file:
+        return file.read().replace(BUILT_IN, link)
+
+
+def idle_text(settings):
+    idle = settings["idle"]
+    if idle == clean({})["idle"]:
+        return None
+    with open(os.path.join(DEFAULTS, "hypridle.conf")) as file:
+        text = file.read()
+    general, screen = text[:text.index("# Lock after")], "hyprctl dispatch 'hl.dsp.dpms({action = \"%s\"})'"
+    for minutes, lines in ((idle["lock"], ["on-timeout = loginctl lock-session"]),
+                           (idle["off"], ["on-timeout = " + screen % "off", "on-resume = " + screen % "on"]),
+                           (idle["sleep"], ["on-timeout = systemctl suspend"])):
+        if minutes:
+            general += "listener {\n    timeout = %d\n    %s\n}\n" % (minutes * 60, "\n    ".join(lines))
+    return general
+
+
+def temperature(night):
+    return int(round(6000 - 3500 * night["warmth"], -2))
+
+
+def night_text(settings):
+    night = settings["night"]
+    warm = "temperature = %d" % temperature(night)
+    if night["mode"] == "always" or night["start"] == night["end"]:
+        return "profile {\n    time = 0:00\n    %s\n}\n" % warm
+    return "".join("profile {\n    time = %d:00\n    %s\n}\n" % pair for pair in sorted([(night["start"], warm), (night["end"], "identity = true")]))
+
+
+# ---- The notch ----
+
+def hyprctl(*command):
+    try:
+        return subprocess.run(["hyprctl", *command], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        raise Mistake("Hyprland doesn't answer")
+
+
+def scales(width, height):
+    """The sizes that fit this resolution without blurry edges, close to the usual steps."""
+    fits = [n / 120 for n in range(120, 361) if width * 120 % n == 0 and height * 120 % n == 0 and width * 120 / n >= 960]
+    found = {min(fits, key=lambda s: abs(s - step)) for step in (1, 1.25, 1.5, 1.75, 2, 2.5, 3)} if fits else {1.0}
+    return sorted(round(s, 6) for s in found)
+
+
+def screens():
+    found = []
+    for it in json.loads(hyprctl("monitors", "-j")):
+        modes = {}
+        for mode in it["availableModes"] + ["%dx%d@%.2fHz" % (it["width"], it["height"], it["refreshRate"])]:
+            match = re.fullmatch(r"(\d+)x(\d+)@([\d.]+)Hz", mode)
+            if match and int(match[1]) >= 1024:
+                modes.setdefault((int(match[1]), int(match[2])), {})[round(float(match[3]))] = mode[:-2]  # one of each rate
+        sizes = sorted(modes, reverse=True)[:8]
+        if (it["width"], it["height"]) not in sizes:
+            sizes = [(it["width"], it["height"])] + sizes[:7]
+        # By its own name, so that the settings follow it to another socket. Some have none
+        name = it["description"].strip()
+        name = "desc:" + name if re.fullmatch(r"[\x20-\x7e]{1,190}", name) else it["name"]
+        found.append({
+            "id": name, "name": it.get("model") or it["name"], "port": it["name"], "size": "%d x %d" % (it["width"], it["height"]),
+            "rate": round(it["refreshRate"]), "scale": round(it["scale"], 6),
+            "sizes": [{"name": "%d x %d" % size, "scales": scales(*size),
+                       "rates": [{"rate": rate, "mode": modes[size][rate]} for rate in sorted(modes.get(size, {}), reverse=True)]} for size in sizes],
+        })
+    return found
+
+
+def layouts():
+    found, inside = [], False
+    with open(LAYOUTS) as file:
+        for line in file:
+            if line.startswith("!"):
+                inside = line.split()[1:2] == ["layout"]
+            elif inside and line.strip():
+                code, name = line.split(None, 1)
+                if code != "custom":
+                    found.append({"id": code, "name": name.strip()})
+    return sorted(found, key=lambda it: it["name"])
+
+
+def wallpaper_folder():
+    try:
+        pictures = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pictures = ""
+    if not pictures.startswith("/") or os.path.realpath(pictures) == os.path.realpath(os.path.expanduser("~")):  # it isn't set
+        pictures = os.path.expanduser("~/Pictures")
+    return os.path.join(pictures, "Wallpapers")
+
+
+def wallpapers(settings):
+    folder, found = wallpaper_folder(), []
+    if os.path.isdir(folder):
+        found = [os.path.join(folder, name) for name in sorted(os.listdir(folder), key=str.lower) if not name.startswith(".")]
+    if settings["wallpaper"] and settings["wallpaper"] not in found:
+        found.insert(0, settings["wallpaper"])
+    return [""] + [path for path in found if picture_kind(path)][:60]  # empty is the built-in one
+
+
+class Panel:
+    def __init__(self):
+        self.settings, self.message, self.trial, self.sent = load(), "", None, None
+        self.screens = self.paths = self.layouts = None
+
+    def tell(self, **more):
+        now = {"settings": self.settings, "screens": self.screens or [], "wallpapers": self.paths or [], "layouts": self.layouts or [], "message": self.message,
+               "trial": self.trial["id"] if self.trial else "", "left": max(0, round(self.trial["until"] - time.monotonic())) if self.trial else 0, **more}
+        if now != self.sent:
+            self.sent = now
+            print(json.dumps(now), flush=True)
+
+    def change(self, part, value):
+        new = clean({**self.settings, part: value})
+        if new[part] != value:
+            raise Mistake("That setting isn't possible")
+        self.settings = new
+        save(new)
+
+    def service(self, name):
+        subprocess.run(["systemctl", "--user", "restart", name], capture_output=True, timeout=10)
+
+    def do(self, order):
+        action = order["do"]
+        if action == "look":  # a page opened
+            self.settings = load()
+            self.screens, self.paths = screens(), wallpapers(self.settings)
+            self.layouts = self.layouts or layouts()
+        elif action == "wallpaper":
+            path = order["path"]
+            if path and path not in (self.paths or []):
+                raise Mistake("That picture isn't there anymore")
+            self.change("wallpaper", path)
+            answer = hyprctl("hyprpaper", "wallpaper", ", %s, cover" % (wallpaper_link(self.settings) or BUILT_IN))
+            if "ok" not in answer.lower():
+                self.service("hyprpaper.service")
+        elif action == "add":
+            self.add_picture()
+        elif action == "input":
+            layout = self.settings["input"]["layout"]
+            self.change("input", order["value"])
+            if layout and not order["value"]["layout"]:
+                hyprctl("reload")  # back to the system's keyboard
+            else:
+                hyprctl("eval", input_rule(self.settings["input"]))
+        elif action == "idle":
+            self.change("idle", order["value"])
+            self.service("hypridle.service")
+        elif action == "night":
+            only_warmth = {**order["value"], "warmth": 0} == {**self.settings["night"], "warmth": 0}
+            self.change("night", order["value"])
+            # While the slider moves, and after it when it's warm all the time anyway: starting again flashes
+            if only_warmth and (order.get("preview") or order["value"]["mode"] == "always"):
+                hyprctl("hyprsunset", "temperature", str(temperature(self.settings["night"])))
+            else:
+                self.service("stjarnfall-night.service")
+        elif action == "screen":
+            self.try_screen(order)
+        elif action == "keep" and self.trial:
+            trial, self.trial = self.trial, None
+            self.change("screens", {**self.settings["screens"], trial["id"]: trial["new"]})
+        elif action == "revert":
+            self.revert()
+
+    def try_screen(self, order):
+        """Uses it for a moment. It's only saved when the user says so, because they may not see anything."""
+        self.revert()
+        it = next((s for s in self.screens or [] if s["id"] == order["id"]), None)
+        new = {"mode": order["mode"], "scale": order["scale"], "vrr": order["vrr"]}
+        size = it and next((s for s in it["sizes"] if any(r["mode"] == new["mode"] for r in s["rates"])), None)
+        if not size or new["scale"] not in size["scales"] or clean({"screens": {order["id"]: new}})["screens"] != {order["id"]: new}:
+            raise Mistake("This screen can't do that")
+        now = next(s for s in it["sizes"] if s["name"] == it["size"])
+        mode = min(now["rates"], key=lambda r: abs(r["rate"] - it["rate"]))["mode"]
+        old = {"mode": mode, "scale": it["scale"], "vrr": self.settings["screens"].get(it["id"], {"vrr": 0})["vrr"]}
+        self.trial = {"id": it["id"], "new": new, "old": old, "until": time.monotonic() + PATIENCE}
+        hyprctl("eval", screen_rule(it["id"], new))
+        time.sleep(0.5)
+        self.screens = screens()
+
+    def revert(self):
+        if self.trial:
+            trial, self.trial = self.trial, None
+            hyprctl("eval", screen_rule(trial["id"], trial["old"]))
+            time.sleep(0.5)
+            self.screens = screens()
+
+    def add_picture(self):
+        """Asks for a picture in a window of its own, and puts a copy with the other wallpapers."""
+        self.tell(close=True)
+        picked = subprocess.run(["zenity", "--file-selection", "--title=Choose a wallpaper", "--file-filter=Pictures | *.jpg *.jpeg *.png *.webp"],
+                                capture_output=True, text=True).stdout.rstrip("\n")
+        if not picked:
+            return
+        kind = picture_kind(picked)
+        if not kind:
+            subprocess.run(["notify-send", "--app-name=Settings", "That can't be a wallpaper", "Choose a JPEG, PNG or WebP picture"], capture_output=True)
+            return
+        folder = wallpaper_folder()
+        os.makedirs(folder, exist_ok=True)
+        if os.path.dirname(os.path.realpath(picked)) != os.path.realpath(folder):
+            base, count = os.path.splitext(os.path.basename(picked))[0], 1
+            path = os.path.join(folder, base + kind)
+            while os.path.exists(path):
+                count += 1
+                path = os.path.join(folder, "%s %d%s" % (base, count, kind))
+            shutil.copyfile(picked, path)
+            picked = path
+        self.paths = [picked]
+        self.do({"do": "wallpaper", "path": picked})
+
+    def main(self):
+        waiting = b""
+        try:
+            while True:
+                if self.trial and time.monotonic() > self.trial["until"]:
+                    self.revert()
+                self.tell()
+                if not select.select([sys.stdin], [], [], 0.25 if self.trial else None)[0]:
+                    continue
+                data = os.read(sys.stdin.fileno(), 65536)
+                if not data:
+                    return
+                *orders, waiting = (waiting + data).split(b"\n")
+                for order in orders:
+                    self.message = ""
+                    try:
+                        self.do(json.loads(order))
+                    except Mistake as mistake:
+                        self.message = str(mistake)
+                    except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError) as error:
+                        print("settings: %r" % error, file=sys.stderr)
+                        self.message = "That didn't work"
+        finally:  # the menu closed before the screen was confirmed
+            self.revert()
+
+
+def main():
+    command = sys.argv[1:2]
+    if command == ["panel"]:
+        Panel().main()
+    elif command == ["paper"]:
+        start("hyprpaper", "hyprpaper.conf", with_wallpaper("hyprpaper.conf", load()))
+    elif command == ["lock"]:
+        start("hyprlock", "hyprlock.conf", with_wallpaper("hyprlock.conf", load()))
+    elif command == ["idle"]:
+        start("hypridle", "hypridle.conf", idle_text(load()))
+    elif command == ["night"]:
+        settings = load()
+        if settings["night"]["mode"] != "off":
+            start("hyprsunset", "hyprsunset.conf", night_text(settings))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

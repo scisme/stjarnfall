@@ -14,7 +14,7 @@ for file in passwd group; do
 done
 sed -i '/^greetd:/d' /etc/shadow /etc/gshadow
 
-chmod 755 /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter /usr/libexec/stjarnfall-model \
+chmod 755 /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter /usr/libexec/stjarnfall-model /usr/libexec/stjarnfall-settings \
     /usr/share/stjarnfall/shell/wifi-helper
 
 # Plugins only work with the exact Hyprland they were built for
@@ -29,7 +29,7 @@ done
 systemctl enable --force greetd.service # --force replaces the link to KDE's login screen
 systemctl set-default graphical.target
 systemctl --global enable stjarnfall-shell.service hyprpaper.service hypridle.service \
-    hyprpolkitagent.service stjarnfall-assistant-setup.service stjarnfall-model.socket
+    hyprpolkitagent.service stjarnfall-assistant-setup.service stjarnfall-model.socket stjarnfall-night.service
 
 # Steam's first-start message uses a KDE tool on this base image
 sed -i 's/kdialog --title=Steam --icon=steam --msgbox=/zenity --info --icon=steam --text=/' \

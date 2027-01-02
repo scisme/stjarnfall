@@ -318,10 +318,10 @@ hl.window_rule({
 ---- PANELS AND POPUPS ----
 ---------------------------
 
--- Blur behind the popups and the notch, which are see-through
+-- Blur behind the popups, the notch and the dock, which are see-through
 hl.layer_rule({
     name         = "blur-panels",
-    match        = { namespace = "^stjarnfall-(popup|bar)$" },
+    match        = { namespace = "^(stjarnfall-(popup|bar)|dock)$" },
     blur         = true,
     ignore_alpha = 0.1,
 })
@@ -458,7 +458,7 @@ for _, name in ipairs({ "confined-floats", "hyprglass" }) do
     end
 end
 
--- The notch is a piece of glass that bends what is behind its edge. Without the plugin it has the normal blur
+-- The notch and the dock are dark glass that bends what is behind its edge. Without the plugin they have the normal blur
 if hl.plugin.hyprglass then
     local glass = hl.plugin.hyprglass
     glass.config({ enabled = false, default_theme = "dark", layers = { enabled = true } }) -- not on windows
@@ -471,14 +471,16 @@ if hl.plugin.hyprglass then
         fresnel_reflection   = 0.3,
         fresnel_strength     = 0.4,
         specular_strength    = 0.5,
-        bevel_strength       = 0.6,
-        bevel_size           = 1.5,
+        bevel_strength       = 0, -- the notch draws its own line along the edge
         tint_color           = 0x0a0a1400,
         -- Darker where something bright is behind it, so that the text stays readable
         adaptive_mode        = "local",
         adaptive_contrast    = 5,
     })
-    glass.layer("stjarnfall-bar", { preset = "notch", mask_mode = "contour", mask_threshold = 0.05 })
+    -- Only as far as they are drawn, without the soft shadows of icons
+    for _, name in ipairs({ "stjarnfall-bar", "dock" }) do
+        glass.layer(name, { preset = "notch", mask_mode = "contour", mask_threshold = 0.4 })
+    end
 end
 
 -- Floating windows can't be dragged off the screen or under the bar and dock. Not for games
@@ -488,4 +490,16 @@ if hl.plugin.confined_floats then
         match = { class = "negative:^(steam_app_.*|gamescope|.*\\.exe)$" },
         ["confined-floats:confine"] = true,
     })
+end
+
+---------------------------------
+---- SETTINGS FROM THE NOTCH ----
+---------------------------------
+
+-- Written by /usr/libexec/stjarnfall-settings. A mistake in it can't stop the rest
+local chosen = (os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/stjarnfall/hyprland.lua"
+local file = io.open(chosen, "rb")
+if file then
+    file:close()
+    pcall(dofile, chosen)
 end

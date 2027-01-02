@@ -1,0 +1,13 @@
+[Unit]
+Description=Night light, when it's on in the notch's settings
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+ExecStart=/usr/libexec/stjarnfall-settings night
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
