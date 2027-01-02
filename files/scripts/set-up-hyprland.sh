@@ -19,7 +19,7 @@ chmod 755 /usr/libexec/stjarnfall-shell /usr/libexec/stjarnfall-greeter /usr/lib
 
 # Plugins only work with the exact Hyprland they were built for
 plugins=/usr/lib64/hyprland/plugins
-for plugin in confined-floats; do
+for plugin in confined-floats hyprglass; do
     if [ "$(cat "$plugins/$plugin.built-for" 2>/dev/null)" != "$(rpm -q --qf '%{VERSION}-%{RELEASE}' hyprland)" ]; then
         echo "::warning::The plugin $plugin doesn't fit this Hyprland, so this image doesn't have it"
         rm -f "$plugins/$plugin.so"

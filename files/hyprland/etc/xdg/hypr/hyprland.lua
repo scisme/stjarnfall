@@ -213,7 +213,6 @@ hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
 hl.bind(mainMod .. " + V", function() toggle_floating() end)
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + Space", hl.dsp.exec_cmd(menu))
-hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell corner toggle"))
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("loginctl lock-session"))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("/usr/libexec/stjarnfall-shell bar popup notifications"))
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen())
@@ -319,10 +318,10 @@ hl.window_rule({
 ---- PANELS AND POPUPS ----
 ---------------------------
 
--- Blur behind the popups
+-- Blur behind the popups and the notch, which are see-through
 hl.layer_rule({
     name         = "blur-panels",
-    match        = { namespace = "^stjarnfall-popup$" },
+    match        = { namespace = "^stjarnfall-(popup|bar)$" },
     blur         = true,
     ignore_alpha = 0.1,
 })
@@ -449,12 +448,37 @@ function toggle_floating()
     end
 end
 
--- From files/scripts/build-hyprland-plugins.sh. The image may lack it if it doesn't fit this Hyprland
-local plugin = "/usr/lib64/hyprland/plugins/confined-floats.so"
-local file = io.open(plugin, "rb")
-if file then
-    file:close()
-    hl.plugin.load(plugin)
+-- From files/scripts/build-hyprland-plugins.sh. The image may lack one if it doesn't fit this Hyprland
+for _, name in ipairs({ "confined-floats", "hyprglass" }) do
+    local plugin = "/usr/lib64/hyprland/plugins/" .. name .. ".so"
+    local file = io.open(plugin, "rb")
+    if file then
+        file:close()
+        hl.plugin.load(plugin)
+    end
+end
+
+-- The notch is a piece of glass that bends what is behind its edge. Without the plugin it has the normal blur
+if hl.plugin.hyprglass then
+    local glass = hl.plugin.hyprglass
+    glass.config({ enabled = false, default_theme = "dark", layers = { enabled = true } }) -- not on windows
+    glass.preset("notch", {
+        blur_strength        = 0.7,
+        refraction_strength  = 1.2,
+        chromatic_aberration = 0.5,
+        edge_thickness_px    = 24,
+        edge_height          = 50,
+        fresnel_reflection   = 0.3,
+        fresnel_strength     = 0.4,
+        specular_strength    = 0.5,
+        bevel_strength       = 0.6,
+        bevel_size           = 1.5,
+        tint_color           = 0x0a0a1400,
+        -- Darker where something bright is behind it, so that the text stays readable
+        adaptive_mode        = "local",
+        adaptive_contrast    = 5,
+    })
+    glass.layer("stjarnfall-bar", { preset = "notch", mask_mode = "contour", mask_threshold = 0.05 })
 end
 
 -- Floating windows can't be dragged off the screen or under the bar and dock. Not for games

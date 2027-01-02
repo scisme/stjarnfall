@@ -1,5 +1,6 @@
 // A black tab that hangs from the screen's top edge, or stands on the bottom edge. It curves out into the edge, is rounded
-// at the other end, and throws a soft shadow. Its content is cut off at its edges, so it can grow and shrink around it
+// at the other end, and throws a soft shadow. Or it's made of glass: see-through, with a bright rim. Hyprland blurs what is behind it.
+// Its content is cut off at its edges, so it can grow and shrink around it
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
@@ -8,19 +9,24 @@ Item {
     id: notch
     property real corner: 14
     property int flare: 10 // how far it curves out into the edge
+    property int beyond: 0 // how far it goes on past the screen's edge, so that the edge isn't one of the glass
     property bool atBottom: false
+    property bool glass: false
+    property bool rim: glass // the bright rim, which the plugin hyprglass draws by itself
+    property real tint: 1 // how dark the glass is, from 0 to 1
     default property alias content: inside.data
 
     Shape {
         x: -notch.flare
+        y: -notch.beyond
         width: notch.width + 2 * notch.flare
-        height: notch.height
+        height: notch.height + notch.beyond
         rotation: notch.atBottom ? 180 : 0
         preferredRendererType: Shape.CurveRenderer
         layer.enabled: true
         layer.samples: 4
         layer.effect: MultiEffect {
-            shadowEnabled: true
+            shadowEnabled: !notch.glass // it would show through
             shadowColor: "#000000"
             shadowOpacity: 0.45
             shadowBlur: 0.8
@@ -31,18 +37,41 @@ Item {
             id: line
             readonly property real left: notch.flare
             readonly property real right: notch.flare + notch.width
-            readonly property real bottom: notch.height
-            fillColor: "#000000"
+            readonly property real top: notch.beyond
+            readonly property real bottom: notch.height + notch.beyond
+            fillColor: notch.glass ? Qt.rgba(0.02, 0.02, 0.05, notch.tint) : "#000000"
             strokeWidth: -1
             startX: 0
             startY: 0
-            PathArc { x: line.left; y: notch.flare; radiusX: notch.flare; radiusY: notch.flare }
+            PathLine { x: 0; y: line.top }
+            PathArc { x: line.left; y: line.top + notch.flare; radiusX: notch.flare; radiusY: notch.flare }
             PathLine { x: line.left; y: line.bottom - notch.corner }
             PathArc { x: line.left + notch.corner; y: line.bottom; radiusX: notch.corner; radiusY: notch.corner; direction: PathArc.Counterclockwise }
             PathLine { x: line.right - notch.corner; y: line.bottom }
             PathArc { x: line.right; y: line.bottom - notch.corner; radiusX: notch.corner; radiusY: notch.corner; direction: PathArc.Counterclockwise }
-            PathLine { x: line.right; y: notch.flare }
-            PathArc { x: line.right + notch.flare; y: 0; radiusX: notch.flare; radiusY: notch.flare }
+            PathLine { x: line.right; y: line.top + notch.flare }
+            PathArc { x: line.right + notch.flare; y: line.top; radiusX: notch.flare; radiusY: notch.flare }
+            PathLine { x: line.right + notch.flare; y: 0 }
+        }
+        ShapePath { // light that falls on the glass: a rim along the edge, and a soft glow at the lower end
+            fillGradient: LinearGradient {
+                y1: line.top
+                y2: line.bottom
+                GradientStop { position: 0; color: "#00ffffff" }
+                GradientStop { position: Math.max(0, 1 - 70 / Math.max(1, notch.height)); color: "#00ffffff" }
+                GradientStop { position: 1; color: notch.rim ? "#1cffffff" : "#00ffffff" }
+            }
+            strokeColor: notch.rim ? "#40ffffff" : "transparent"
+            strokeWidth: notch.rim ? 1 : -1
+            startX: 0
+            startY: line.top - 0.5
+            PathArc { x: line.left + 0.5; y: line.top + notch.flare; radiusX: notch.flare; radiusY: notch.flare }
+            PathLine { x: line.left + 0.5; y: line.bottom - notch.corner }
+            PathArc { x: line.left + notch.corner; y: line.bottom - 0.5; radiusX: notch.corner; radiusY: notch.corner; direction: PathArc.Counterclockwise }
+            PathLine { x: line.right - notch.corner; y: line.bottom - 0.5 }
+            PathArc { x: line.right - 0.5; y: line.bottom - notch.corner; radiusX: notch.corner; radiusY: notch.corner; direction: PathArc.Counterclockwise }
+            PathLine { x: line.right - 0.5; y: line.top + notch.flare }
+            PathArc { x: line.right + notch.flare; y: line.top - 0.5; radiusX: notch.flare; radiusY: notch.flare }
         }
     }
     FocusScope {

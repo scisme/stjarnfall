@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the Hyprland plugin confined-floats, which keeps floating windows on the screen. This runs in a
-# separate Fedora container (see "stages" in recipe.yml), so none of the build tools end up in the image.
+# Build the Hyprland plugins: confined-floats keeps floating windows on the screen, and hyprglass makes the
+# notch look like glass. This runs in a separate Fedora container (see "stages" in recipe.yml), so none of the build tools end up in the image.
 set -euo pipefail
 
 out=/out/usr/lib64/hyprland/plugins
@@ -35,9 +35,19 @@ confined-floats() {
     finish confined-floats /tmp/confined-floats/build/libconfined-floats.so /tmp/confined-floats/LICENSE
 }
 
+hyprglass() {
+    set -e
+    git clone --quiet https://github.com/hyprnux/hyprglass /tmp/hyprglass
+    # Version 1.3.0, for Hyprland 0.57.2. Its hyprpm.toml lists which version goes with which Hyprland
+    git -C /tmp/hyprglass checkout --quiet 11c0dd6a3f8ce7ecfb22471a67931244b24ce367
+    make -C /tmp/hyprglass -j"$(nproc)" HYPRGLASS_VERSION=1.3.0
+    strip /tmp/hyprglass/hyprglass.so
+    finish hyprglass /tmp/hyprglass/hyprglass.so /tmp/hyprglass/LICENSE
+}
+
 # Plugins are nice to have. The image works without them, so don't hold back other updates
 ( prepare ) || true
-for plugin in confined-floats; do
+for plugin in confined-floats hyprglass; do
     # Not in an "if" or before "||", because that would turn off "set -e" inside the function
     set +e
     ( "$plugin" )

@@ -26,6 +26,7 @@ Scope {
     property bool browsing: false // showing all apps
     readonly property bool reading: popup === "notifications" || popup === "main" && !browsing && query.trim() === "" // notifications are in view
     onReadingChanged: if (reading) notifications.read()
+    property bool realGlass: false // the Hyprland plugin hyprglass draws the notch's glass, see hyprland.lua
     readonly property var bluetooth: Bluetooth.defaultAdapter
     readonly property var headphones: bluetooth?.devices.values.filter(d => d.connected) ?? []
 
@@ -94,6 +95,19 @@ Scope {
         command: ["nmcli", "monitor"]
         stdout: SplitParser {
             onRead: networkAgain.restart()
+        }
+    }
+    Process {
+        running: true
+        command: ["hyprctl", "-j", "hyprglass", "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.realGlass = JSON.parse(text).features.layers.active;
+                } catch (error) {
+                    root.realGlass = false; // "unknown request": the plugin isn't there, or doesn't fit this Hyprland
+                }
+            }
         }
     }
     Process { // hypridle leaves the screen alone while this runs
@@ -189,8 +203,9 @@ Scope {
             color: "transparent"
             anchors.top: true
             implicitWidth: 800 // room for the open notch and its shadow; only the notch itself takes clicks
-            implicitHeight: Math.min(960, modelData.height)
-            exclusiveZone: 28
+            margins.top: -notch.beyond
+            implicitHeight: Math.min(960, modelData.height) + notch.beyond
+            exclusiveZone: 28 + notch.beyond
             WlrLayershell.namespace: "stjarnfall-bar"
             WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Top
             WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -268,6 +283,12 @@ Scope {
                 height: mix(mixTold(28 + 3 * hover, message.y + message.height + 10), pageHeight)
                 corner: mix(mixTold(12, 24), 28)
                 flare: 8
+                y: beyond
+                beyond: 40
+                glass: true
+                rim: !root.realGlass
+                // Darker when there is something to read. The plugin does that by itself, only where it's needed
+                tint: root.realGlass ? 0.08 : mix(mixTold(0.15, 0.58), 0.58)
                 Keys.onEscapePressed: root.popup = ""
 
                 MouseArea { // the whole notch opens it, and the clock closes it again
@@ -902,7 +923,6 @@ Scope {
                             font.pixelSize: 12
                         }
                         Glyph {
-                            visible: root.outputs.length > 1
                             height: parent.height
                             text: sound.choosing ? "\u{f0140}" : "\u{f0142}"
                             color: overMore.containsMouse ? "#ffffff" : "#99ffffff"
@@ -949,7 +969,7 @@ Scope {
                     }
                 }
                 Column {
-                    visible: sound.choosing && root.outputs.length > 1
+                    visible: sound.choosing
                     width: parent.width
                     Repeater {
                         model: root.outputs
@@ -984,6 +1004,32 @@ Scope {
                             Hover {
                                 id: choose
                                 onClicked: Pipewire.preferredDefaultAudioSink = output.modelData
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: parent.width
+                        height: 34
+                        radius: 11
+                        color: overSound.containsMouse ? "#29ffffff" : "transparent"
+                        Glyph {
+                            x: 10
+                            height: parent.height
+                            text: "\u{f0493}"
+                            color: "#bfffffff"
+                        }
+                        Label {
+                            x: 38
+                            height: parent.height
+                            text: "More sound settings"
+                            color: "#b3ffffff"
+                            font.pixelSize: 13
+                        }
+                        Hover {
+                            id: overSound
+                            onClicked: {
+                                root.popup = "";
+                                root.run("pavucontrol");
                             }
                         }
                     }
