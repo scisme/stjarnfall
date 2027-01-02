@@ -12,13 +12,14 @@ Item {
     property int beyond: 0 // how far it goes on past the screen's edge, so that the edge isn't one of the glass
     property bool atBottom: false
     property bool glass: false
-    property bool rim: glass // the bright rim, which the plugin hyprglass draws by itself
+    property bool glow: glass // light in the lower end, which the plugin hyprglass has by itself
+    property real rim: glass ? 2 : 0 // how thick the bright line along the edge is
     property real tint: 1 // how dark the glass is, from 0 to 1
     default property alias content: inside.data
 
     Shape {
         x: -notch.flare
-        y: -notch.beyond
+        y: notch.atBottom ? 0 : -notch.beyond
         width: notch.width + 2 * notch.flare
         height: notch.height + notch.beyond
         rotation: notch.atBottom ? 180 : 0
@@ -39,7 +40,7 @@ Item {
             readonly property real right: notch.flare + notch.width
             readonly property real top: notch.beyond
             readonly property real bottom: notch.height + notch.beyond
-            fillColor: notch.glass ? Qt.rgba(0.02, 0.02, 0.05, notch.tint) : "#000000"
+            fillColor: notch.glass ? Qt.rgba(0, 0, 0, notch.tint) : "#000000"
             strokeWidth: -1
             startX: 0
             startY: 0
@@ -54,24 +55,26 @@ Item {
             PathLine { x: line.right + notch.flare; y: 0 }
         }
         ShapePath { // light that falls on the glass: a rim along the edge, and a soft glow at the lower end
+            id: light
+            readonly property real half: notch.rim / 2 // the line stays inside the shape
             fillGradient: LinearGradient {
                 y1: line.top
                 y2: line.bottom
                 GradientStop { position: 0; color: "#00ffffff" }
                 GradientStop { position: Math.max(0, 1 - 70 / Math.max(1, notch.height)); color: "#00ffffff" }
-                GradientStop { position: 1; color: notch.rim ? "#1cffffff" : "#00ffffff" }
+                GradientStop { position: 1; color: notch.glow ? "#1cffffff" : "#00ffffff" }
             }
-            strokeColor: notch.rim ? "#40ffffff" : "transparent"
-            strokeWidth: notch.rim ? 1 : -1
+            strokeColor: notch.rim > 0 ? "#38ffffff" : "transparent"
+            strokeWidth: notch.rim > 0 ? notch.rim : -1
             startX: 0
-            startY: line.top - 0.5
-            PathArc { x: line.left + 0.5; y: line.top + notch.flare; radiusX: notch.flare; radiusY: notch.flare }
-            PathLine { x: line.left + 0.5; y: line.bottom - notch.corner }
-            PathArc { x: line.left + notch.corner; y: line.bottom - 0.5; radiusX: notch.corner; radiusY: notch.corner; direction: PathArc.Counterclockwise }
-            PathLine { x: line.right - notch.corner; y: line.bottom - 0.5 }
-            PathArc { x: line.right - 0.5; y: line.bottom - notch.corner; radiusX: notch.corner; radiusY: notch.corner; direction: PathArc.Counterclockwise }
-            PathLine { x: line.right - 0.5; y: line.top + notch.flare }
-            PathArc { x: line.right + notch.flare; y: line.top - 0.5; radiusX: notch.flare; radiusY: notch.flare }
+            startY: line.top - light.half
+            PathArc { x: line.left + light.half; y: line.top + notch.flare; radiusX: notch.flare + light.half; radiusY: notch.flare + light.half }
+            PathLine { x: line.left + light.half; y: line.bottom - notch.corner }
+            PathArc { x: line.left + notch.corner; y: line.bottom - light.half; radiusX: notch.corner - light.half; radiusY: notch.corner - light.half; direction: PathArc.Counterclockwise }
+            PathLine { x: line.right - notch.corner; y: line.bottom - light.half }
+            PathArc { x: line.right - light.half; y: line.bottom - notch.corner; radiusX: notch.corner - light.half; radiusY: notch.corner - light.half; direction: PathArc.Counterclockwise }
+            PathLine { x: line.right - light.half; y: line.top + notch.flare }
+            PathArc { x: line.right + notch.flare; y: line.top - light.half; radiusX: notch.flare + light.half; radiusY: notch.flare + light.half }
         }
     }
     FocusScope {

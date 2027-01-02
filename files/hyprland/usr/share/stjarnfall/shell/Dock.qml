@@ -107,8 +107,9 @@ Scope {
                     easing.type: window.open ? Easing.OutQuint : Easing.InOutCubic
                 }
             }
-            implicitHeight: 420 // room for the open dock; only what is drawn takes clicks
-            exclusiveZone: root.thickness
+            margins.bottom: -panel.beyond
+            implicitHeight: 420 + panel.beyond // room for the open dock; only what is drawn takes clicks
+            exclusiveZone: root.thickness + panel.beyond
             WlrLayershell.namespace: "dock"
             WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Top
             WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -143,7 +144,7 @@ Scope {
             property string dragged: ""
             property point at // where the mouse is
             readonly property string dropPlace: { // the name of a workspace, "new", or empty
-                if (!dragged || at.y < height - root.thickness - 60)
+                if (!dragged || at.y < height - panel.beyond - root.thickness - 60)
                     return "";
                 const x = at.x - (width - restWidth) / 2;
                 if (x > restWidth + 4)
@@ -182,10 +183,15 @@ Scope {
             Notch {
                 id: panel
                 atBottom: true
+                beyond: 40
+                glass: true
+                glow: false
+                tint: 0.8 // like the notch
                 flare: 12
                 corner: 16 + 12 * window.opened
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
+                anchors.bottomMargin: beyond
                 readonly property real rest: row.width + 16 + 2 * window.extra
                 visible: window.items.length > 0 || window.opened > 0
                 width: rest + (Math.max(rest, cards.width + 32) - rest) * window.opened
@@ -237,6 +243,7 @@ Scope {
                 id: hit
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
+                anchors.bottomMargin: panel.beyond
                 width: row.width
                 height: root.thickness + (hover.hovered && !window.open ? 16 : 0)
 
