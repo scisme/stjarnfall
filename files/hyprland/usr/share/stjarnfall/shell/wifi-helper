@@ -1,23 +1,48 @@
 #!/usr/bin/python3
-"""Reports nearby Wi-Fi networks as lines of JSON, and joins the one asked for.
+"""Reports nearby Wi-Fi networks and the connections in use as lines of JSON, joins the network asked for, and changes settings.
 
 Commands are read as lines of JSON too, so a password never shows up in the list of running programs.
 """
+import ipaddress
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
+import time
 
 import gi
 
 gi.require_version("NM", "1.0")
 from gi.repository import GLib, NM  # noqa: E402
 
+PATIENCE = 30  # seconds for new settings to connect
+BANDS = {"2.4": "bg", "5": "a", "6": "6GHz"}  # as NetworkManager calls them
 WORK_NETWORK = 0x200  # needs a user name or certificate, not only a password
 
 
 def name_of(ssid):
     return NM.utils_ssid_to_utf8(ssid)
+
+
+def band_of(point):
+    return "2.4" if point.get_frequency() < 3000 else "5" if point.get_frequency() < 5925 else "6"
+
+
+class Mistake(Exception):
+    """Something that was typed wrong, in plain words"""
+
+
+def addresses(text, what):
+    found = []
+    for part in re.split(r"[\s,;]+", text.strip()):
+        try:
+            if part:
+                found.append(str(ipaddress.IPv4Address(part)))
+        except ValueError:
+            raise Mistake("%s isn't %s" % (part[:40], what))
+    return found
 
 
 class Helper:
@@ -28,6 +53,7 @@ class Helper:
         self.busy = False
         self.pending = None  # (connection, network, whether we created it)
         self.sent = None
+        self.change = None  # (connection, its old settings, device, whether it's going back to them) while new settings are tried
         self.quitting = False
         self.scan()
         self.report()
@@ -64,6 +90,16 @@ class Helper:
         elif action == "power":
             self.say("")
             self.client.wireless_set_enabled(bool(order["on"]))
+        elif action == "editor":
+            uuid = [order["uuid"]] if re.fullmatch(r"[0-9a-f-]+", order["uuid"]) else []
+            subprocess.Popen(["nm-connection-editor"] + ["--edit=" + u for u in uuid], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.tell(close=True)
+        elif action == "change" and not self.busy:
+            try:
+                self.change_settings(order)
+            except (Mistake, GLib.Error) as problem:
+                self.say(getattr(problem, "message", None) or str(problem), error=True)
         elif action in ("pick", "join") and not self.busy:
             ssid = bytes.fromhex(order["id"])
             found = next(((p, here) for s, p, here in self.networks() if s == ssid), None)
@@ -113,11 +149,151 @@ class Helper:
             "error": self.error,
             "networks": [{"id": s.hex(), "name": name_of(s), "bars": min(p.get_strength() // 25, 3),
                           "secured": self.secured(p), "here": here} for s, p, here in self.networks()],
+            "links": [self.describe(device, connection) for device, connection in self.links()],
         }
         if state != self.sent:
             self.sent = state
             self.tell(**state)
         return True
+
+    # ---- The connections in use, and their settings ----
+
+    def links(self):
+        """The wired and Wi-Fi connections in use, the one for the internet first."""
+        found, main = [], self.client.get_primary_connection()
+        for device in self.client.get_devices():
+            active = device.get_active_connection()
+            if device.get_device_type() in (NM.DeviceType.ETHERNET, NM.DeviceType.WIFI) and active and active.get_connection():
+                found.append((active != main, device, active.get_connection()))
+        return [(device, connection) for _, device, connection in sorted(found, key=lambda f: f[0])]
+
+    def describe(self, device, connection):
+        now, saved = device.get_ip4_config(), connection.get_setting_ip4_config()
+        fixed = saved is not None and saved.get_method() == "manual"
+        if fixed:
+            address = saved.get_address(0) if saved.get_num_addresses() else None
+            gateway = saved.get_gateway()
+        else:
+            address = now.get_addresses()[0] if now and now.get_addresses() else None
+            gateway = now.get_gateway() if now else None
+        link = {
+            "uuid": connection.get_uuid(), "name": connection.get_id(), "fixed": fixed,
+            "address": "%s/%d" % (address.get_address(), address.get_prefix()) if address else "", "gateway": gateway or "",
+            "dns": ", ".join(saved.get_dns(i) for i in range(saved.get_num_dns())) if saved else "",
+        }
+        facts = []
+        if device.get_device_type() == NM.DeviceType.WIFI:
+            setting, current = connection.get_setting_wireless(), device.get_active_access_point()
+            points = [p for p in device.get_access_points() if setting and p.get_ssid() and p.get_ssid().get_data() == setting.get_ssid().get_data()]
+            points.sort(key=lambda p: (p != current, -(p.get_strength() // 10), p.get_bssid()))
+            link.update(
+                kind="wifi", band=next((b for b, name in BANDS.items() if setting and setting.get_band() == name), ""),
+                point=(setting.get_bssid() or "").upper() if setting else "", bands=sorted({band_of(p) for p in points}),
+                points=[{"id": p.get_bssid().upper(), "channel": NM.utils_wifi_freq_to_channel(p.get_frequency()), "band": band_of(p),
+                         "strength": p.get_strength() // 5 * 5, "here": p == current} for p in points])
+            if current:
+                facts.append("Channel %d, %s GHz" % (NM.utils_wifi_freq_to_channel(current.get_frequency()), band_of(current)))
+            speed = device.get_bitrate() // 1000
+            if speed:
+                facts.append("%d Mbit/s" % (speed // 50 * 50 if speed > 100 else speed))  # it changes all the time
+        else:
+            link["kind"] = "wired"
+            if device.get_speed():
+                facts.append("%d Mbit/s" % device.get_speed())
+        if device.get_hw_address():
+            facts.append(device.get_hw_address())
+        link["facts"] = "  ·  ".join(facts)
+        return link
+
+    def change_settings(self, order):
+        found = next(((d, c) for d, c in self.links() if c.get_uuid() == order["uuid"]), None)
+        if not found:
+            raise Mistake("That connection isn't in use anymore")
+        device, connection = found
+        dns = addresses(order["dns"], "a DNS server's address, such as 1.1.1.1")
+        settings = NM.SimpleConnection.new_clone(connection)
+        ip = settings.get_setting_ip4_config()
+        if not ip:
+            ip = NM.SettingIP4Config.new()
+            ip.set_property("method", "auto")
+            settings.add_setting(ip)
+        if order["fixed"]:
+            try:
+                address = ipaddress.IPv4Interface(order["address"] if "/" in order["address"] else order["address"] + "/24")
+            except ValueError:
+                raise Mistake("The address must look like 192.168.1.50/24")
+            gateway = (addresses(order["gateway"], "a gateway's address, such as 192.168.1.1") or [None])[0]
+            if address.network.prefixlen < 31 and address.ip in (address.network.network_address, address.network.broadcast_address):
+                raise Mistake("%s can't be used for a computer in this network" % address.ip)
+            if gateway and ipaddress.IPv4Address(gateway) not in address.network:
+                raise Mistake("The gateway %s isn't in the same network as the address" % gateway)
+            if gateway == str(address.ip):
+                raise Mistake("The address and the gateway can't be the same")
+            old = ip.get_num_addresses() and ip.get_address(0)
+            if not old or (old.get_address(), old.get_prefix()) != (str(address.ip), address.network.prefixlen):
+                ip.clear_addresses()
+                ip.add_address(NM.IPAddress.new(socket.AF_INET, str(address.ip), address.network.prefixlen))
+            ip.set_property("gateway", gateway)
+            ip.set_property("method", "manual")
+        elif ip.get_method() == "manual":
+            ip.set_property("gateway", None)
+            ip.clear_addresses()
+            ip.set_property("method", "auto")
+        ip.clear_dns()
+        for server in dns:
+            ip.add_dns(server)
+        ip.set_property("ignore-auto-dns", bool(dns))
+        wireless = settings.get_setting_wireless()
+        if wireless:
+            points = {p.get_bssid().upper() for p in device.get_access_points()}
+            if order["point"] and order["point"] not in points | {(wireless.get_bssid() or "").upper()}:
+                raise Mistake("That access point is no longer in range")
+            wireless.set_property("band", BANDS.get(order["band"]))
+            wireless.set_property("channel", 0)
+            wireless.set_property("bssid", order["point"] or None)
+        settings.verify()
+        self.change = (connection, NM.SimpleConnection.new_clone(connection), device, False)
+        if self.client.get_permission_result(NM.ClientPermission.SETTINGS_MODIFY_SYSTEM) == NM.ClientPermissionResult.AUTH:
+            self.tell(close=True)  # the question for the password needs the keyboard
+        self.use(settings, "Applying the settings…")
+
+    def use(self, settings, text):
+        """Saves settings for the connection that is being changed, and connects again with them."""
+        connection, _, device, _ = self.change
+
+        def saved(connection, result):
+            try:
+                connection.commit_changes_finish(result)
+            except GLib.Error as error:
+                self.change, self.busy = None, False
+                self.say("Couldn't save the settings: %s" % error.message, error=True)
+                return
+            self.client.activate_connection_async(connection, device, None, None, activated)
+
+        def activated(client, result):
+            try:
+                self.pending = (client.activate_connection_finish(result), None, False)
+                self.until = time.monotonic() + PATIENCE
+            except GLib.Error:
+                self.changed(False)
+        self.busy = True
+        self.say(text)
+        connection.replace_settings_from_connection(settings)
+        connection.commit_changes_async(True, None, saved)
+
+    def changed(self, works):
+        connection, old, device, again = self.change
+        if not works and not again:
+            self.change = (connection, old, device, True)
+            self.use(old, "That doesn't connect. Going back to the old settings…")
+            return
+        self.change, self.busy = None, False
+        if again:
+            self.say("Those settings didn't connect, so the old ones are back" if works else "It doesn't connect anymore. Look in More settings", error=True)
+        else:
+            self.say("The settings are in use")
+        self.report()
+        self.tell(changed=True)
 
     def secured(self, point):
         return bool(point.get_flags() & getattr(NM, "80211ApFlags").PRIVACY) or bool(point.get_wpa_flags()) or bool(point.get_rsn_flags())
@@ -164,6 +340,12 @@ class Helper:
             return
         active, ssid, created = self.pending
         state = active.get_state()
+        if self.change:
+            if state in (NM.ActiveConnectionState.ACTIVATED, NM.ActiveConnectionState.DEACTIVATED, NM.ActiveConnectionState.UNKNOWN) or \
+                    time.monotonic() > self.until:
+                self.pending = None
+                self.changed(state == NM.ActiveConnectionState.ACTIVATED)
+            return
         if state == NM.ActiveConnectionState.ACTIVATED:
             self.pending, self.busy = None, False
             self.say(f"Connected to {name_of(ssid)}")

@@ -8,12 +8,14 @@ Item {
     property bool shown: false
     property var state: ({ on: true, adapter: true, networks: [], message: "", error: false, busy: false })
     property var asking: null // the network whose password is being typed
+    property bool advanced: false // the settings of the connection in use
+    signal changed // the advanced settings have been applied
     signal done // something else took over, so the menu can close
 
     readonly property var bars: ["\u{f091f}", "\u{f0922}", "\u{f0925}", "\u{f0928}"]
 
     width: 320
-    height: asking ? ask.height : list.height
+    height: asking ? ask.height : advanced ? details.height : list.height
 
     function send(message) {
         if (helper.running)
@@ -21,6 +23,7 @@ Item {
     }
     onShownChanged: {
         root.asking = null;
+        root.advanced = false;
         if (root.shown && !helper.running)
             helper.running = true;
         else // it finishes connecting before it quits
@@ -39,6 +42,8 @@ Item {
                         root.asking = news.ask;
                     else if (news.close)
                         root.done();
+                    else if (news.changed)
+                        root.changed();
                     else
                         root.state = news;
                 } catch (error) {
@@ -70,7 +75,7 @@ Item {
 
     Column {
         id: list
-        visible: !root.asking
+        visible: !root.asking && !root.advanced
         width: parent.width
         spacing: 4
 
@@ -169,6 +174,41 @@ Item {
                 }
             }
         }
+        Rectangle {
+            visible: (root.state.links ?? []).length > 0
+            width: parent.width
+            height: 36
+            radius: 11
+            color: overAdvanced.containsMouse ? "#29ffffff" : "transparent"
+            Glyph {
+                x: 10
+                height: parent.height
+                text: "\u{f0493}"
+                color: "#b3ffffff"
+            }
+            Label {
+                x: 42
+                height: parent.height
+                text: "Advanced"
+                color: "#b3ffffff"
+            }
+            MouseArea {
+                id: overAdvanced
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: {
+                    details.start();
+                    root.advanced = true;
+                }
+            }
+        }
+    }
+
+    NetworkDetails {
+        id: details
+        visible: root.advanced && !root.asking
+        width: parent.width
+        wifi: root
     }
 
     Column {
